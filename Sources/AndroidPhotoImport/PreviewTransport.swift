@@ -26,7 +26,13 @@ struct PreviewTransport: DeviceTransport {
 
     /// Names of the preview files that should appear as "already on the Mac".
     func onMacNames() -> [(name: String, size: Int64, mtime: Date)] {
-        (0..<fileCount).filter { $0 % 3 != 0 }.map { (name($0), Int64(3_000_000 + $0 * 11_000), Date(timeIntervalSince1970: 1_798_000_000 - Double($0) * 3600)) }
+        var result: [(name: String, size: Int64, mtime: Date)] = []
+        for i in 0..<fileCount where i % 3 != 0 {
+            let size: Int64 = 3_000_000 + Int64(i) * 11_000
+            let mtime = Date(timeIntervalSince1970: 1_798_000_000 - Double(i) * 3600)
+            result.append((name: name(i), size: size, mtime: mtime))
+        }
+        return result
     }
 
     static func gradient(seed: Int, portrait: Bool) -> Data {
