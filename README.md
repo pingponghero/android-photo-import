@@ -43,6 +43,19 @@ Deleting is the part of this app to take seriously. What it does:
 
 **"Already on your Mac" is a fast guess, not a proof.** The check looks for the same name and size at the path the folder pattern would give. If you moved or renamed files inside your photo folder, they won't be recognized and will be copied again. That is the trade for speed.
 
+## Known limitations
+
+- **One phone model.** Built and tested only on a Samsung Galaxy S23. Other phones may behave differently (folder names, filename patterns, adb quirks).
+- **Samsung-style filenames.** Month detection works best on names like `20260105_101500.jpg`. Files without a date in the name use EXIF or the file date, and the report tells you how many did.
+- **Only DCIM and Pictures** are imported by default (the browser can also open Download, Movies and Documents).
+- **USB only.** No Wi-Fi or wireless adb. One phone at a time.
+- **"Already on your Mac" is name + size + expected folder**, so files you moved or renamed afterwards get copied again.
+- **No automatic updates yet.** Download newer versions from [Releases](../../releases).
+- **Not on the Mac App Store** (not sandboxed) and **needs internet once** to download adb.
+- **Deleting from the phone** can't be undone, and what happens to your Google Photos copy depends on your settings (see above).
+- Tested with Apple Silicon only so far. The app is built universal, but Intel Macs are untested.
+- VoiceOver support is untested.
+
 ## Command line
 
 The same engine is available as a CLI, useful for scripting:
