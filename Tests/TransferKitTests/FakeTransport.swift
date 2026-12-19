@@ -21,6 +21,10 @@ final class FakeTransport: DeviceTransport, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         files[path] = Entry(data: Data(repeating: fill, count: bytes), mtime: mtime)
     }
+    func addData(_ path: String, _ data: Data, mtime: Date = Date(timeIntervalSince1970: 1_700_000_000)) {
+        lock.lock(); defer { lock.unlock() }
+        files[path] = Entry(data: data, mtime: mtime)
+    }
     func remove(_ path: String) { lock.lock(); files[path] = nil; lock.unlock() }
     func entry(_ path: String) -> Entry? { lock.lock(); defer { lock.unlock() }; return files[path] }
 
@@ -75,4 +79,14 @@ final class FakeTransport: DeviceTransport, @unchecked Sendable {
         if failed { throw TransferError.adbFailed("rm: failed") }
     }
     func rescanMedia(_ paths: [String]) async { lock.lock(); rescanned += paths; lock.unlock() }
+
+    // MARK: browser support
+    var directories: [String: [String]] = [:]
+    var videoThumbnails: [String: Data] = [:]
+    private(set) var videoThumbCalls = 0
+    func listDirectories(in folder: String) async throws -> [String] { directories[folder] ?? [] }
+    func mediaStoreThumbnail(of path: String, kind: MediaKind) async throws -> Data? {
+        lock.lock(); videoThumbCalls += 1; lock.unlock()
+        return videoThumbnails[path]
+    }
 }

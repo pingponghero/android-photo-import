@@ -21,7 +21,7 @@ func fail(_ message: String) -> Never {
 }
 
 var args = Array(CommandLine.arguments.dropFirst())
-guard let command = args.first, ["devices", "plan", "import", "install-adb"].contains(command) else { fail(usage) }
+guard let command = args.first, ["devices", "plan", "import", "install-adb", "thumbs"].contains(command) else { fail(usage) }
 args.removeFirst()
 
 // `transfer install-adb [DIR]`: the same one-time download the app does (for testing and CI).
@@ -98,6 +98,31 @@ func run() async {
         case .connected(let d):
             if command == "devices" { print("\(d.serial)  \(d.model ?? "")  connected"); await shutdown(); return }
             transport.serial = d.serial
+        }
+
+        if command == "thumbs" {
+            // Benchmark: thumbnails for the newest N photos (cold cache), then again (warm), then 3 videos.
+            let folder = sources.first ?? "/sdcard/DCIM/Camera"
+            let files = try await transport.listFiles(in: folder).sorted { $0.mtime > $1.mtime }
+            let images = Array(files.filter { $0.kind == .image }.prefix(limit ?? 50))
+            let videos = Array(files.filter { $0.kind == .video }.prefix(3))
+            let cacheDir = FileManager.default.temporaryDirectory.appendingPathComponent("api-thumb-bench-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: cacheDir) }
+            let service = ThumbnailService(transport: transport, cache: ThumbnailCache(directory: cacheDir))
+            func timeIt(_ label: String, _ items: [RemoteFile]) async {
+                let t0 = Date(); var ok = 0; var bytes = 0
+                await withTaskGroup(of: Int?.self) { g in
+                    for f in items { g.addTask { await service.thumbnail(for: f)?.count } }
+                    for await r in g { if let r { ok += 1; bytes += r } }
+                }
+                let dt = Date().timeIntervalSince(t0)
+                print(String(format: "%@: %d/%d thumbnails in %.2fs (%.0f ms each), %d KB total", label, ok, items.count, dt,
+                             items.isEmpty ? 0 : dt * 1000 / Double(items.count), bytes / 1024))
+            }
+            await timeIt("photos, cold cache", images)
+            await timeIt("photos, warm cache", images)
+            await timeIt("videos, cold cache", videos)
+            await shutdown(); return
         }
 
         let template = try FolderTemplate(templateText)

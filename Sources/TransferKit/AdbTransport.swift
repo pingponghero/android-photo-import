@@ -158,4 +158,24 @@ public struct AdbTransport: DeviceTransport {
                                  Self.quote("file://" + path))
         }
     }
+
+    public func listDirectories(in folder: String) async throws -> [String] {
+        let r = try await shell("find \(Self.quote(folder)) -mindepth 1 -maxdepth 1 -type d")
+        // A missing folder is not an error here: the sidebar just doesn't show it.
+        return String(decoding: r.stdout, as: UTF8.self).split(separator: "\n").map(String.init)
+    }
+
+    public func mediaStoreThumbnail(of remotePath: String, kind: MediaKind) async throws -> Data? {
+        guard kind != .other else { return nil }
+        let table = kind == .video ? "video" : "images"
+        // The MediaStore knows files by their real path; /sdcard is a symlink to it.
+        let real = remotePath.hasPrefix("/sdcard/") ? "/storage/emulated/0/" + remotePath.dropFirst(8) : remotePath
+        let sqlPath = real.replacingOccurrences(of: "'", with: "''")        // SQL escaping
+        let uri = "content://media/external/\(table)/media"
+        let cmd = "id=$(content query --uri \(uri) --projection _id --where \(Self.quote("_data='\(sqlPath)'"))"
+                + " | sed -n 's/.*_id=\\([0-9]*\\).*/\\1/p' | head -1); "
+                + "[ -n \"$id\" ] && content read --uri \(uri)/$id/thumbnail"
+        let r = try await shell(cmd)
+        return r.status == 0 && !r.stdout.isEmpty ? r.stdout : nil
+    }
 }

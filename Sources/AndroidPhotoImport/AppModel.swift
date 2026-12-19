@@ -35,6 +35,8 @@ final class AppModel {
     var preview: PhonePreview?
     var previewBusy = false
     var previewError: String?
+    /// The phone browser; exists only while a phone is connected.
+    var browser: BrowserModel?
 
     private let store: SettingsStore
     private var installer = AdbInstaller()
@@ -49,9 +51,9 @@ final class AppModel {
 
     /// For screenshots/previews: fixed state, no adb, no polling.
     static func forPreview(adb: AdbStatus, connection: ConnectionState, settings: AppSettings = AppSettings(),
-                           step: SetupStep = .tools, preview: PhonePreview? = nil) -> AppModel {
+                           step: SetupStep = .tools, preview: PhonePreview? = nil, browser: BrowserModel? = nil) -> AppModel {
         let m = AppModel(store: SettingsStore(defaults: UserDefaults(suiteName: "preview-\(UUID())")!), startImmediately: false)
-        m.adbStatus = adb; m.connection = connection; m.settings = settings; m.setupStep = step; m.preview = preview
+        m.adbStatus = adb; m.connection = connection; m.settings = settings; m.setupStep = step; m.preview = preview; m.browser = browser
         return m
     }
 
@@ -87,7 +89,11 @@ final class AppModel {
             for await state in ConnectionMonitor.states(provider: { await session.currentState() }) {
                 guard let self else { return }
                 self.connection = state
-                if !state.isConnected { self.preview = nil }
+                if state.isConnected {
+                    if self.browser == nil { self.browser = BrowserModel(transport: session.transport, library: self.libraryIndex()) }
+                } else {
+                    self.preview = nil; self.browser = nil
+                }
             }
         }
     }
@@ -96,6 +102,12 @@ final class AppModel {
     func shutdown() {
         monitorTask?.cancel()
         session?.shutdown()
+    }
+
+    /// "Is it already on the Mac?" rule for the current library folder and folder template.
+    func libraryIndex() -> LibraryIndex? {
+        guard let root = settings.libraryURL, let template = try? FolderTemplate(settings.folderTemplate) else { return nil }
+        return LibraryIndex(root: root, template: template)
     }
 
     // MARK: phone preview (dry run)

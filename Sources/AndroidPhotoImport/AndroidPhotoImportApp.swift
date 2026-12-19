@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TransferKit
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
@@ -44,6 +45,59 @@ enum Launcher {
             MainActor.assumeIsolated { PreviewRenderer.renderAll(to: URL(fileURLWithPath: args[i + 1])) }
             return
         }
+        // Self-test of drag-out on a real phone: asks the same file-promise code Finder calls on a
+        // drop to write one phone file to DEST. Usage: --selftest-promise /sdcard/Folder/name.jpg DEST_DIR
+        if let i = args.firstIndex(of: "--selftest-promise"), i + 2 < args.count {
+            selfTestPromise(remote: args[i + 1], destDir: URL(fileURLWithPath: args[i + 2]))
+            return
+        }
+        if let i = args.firstIndex(of: "--render-browser"), i + 1 < args.count {
+            _ = NSApplication.shared
+            var done = false
+            Task { @MainActor in await PreviewRenderer.renderBrowser(to: URL(fileURLWithPath: args[i + 1])); done = true }
+            while !done { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            return
+        }
         AndroidPhotoImportApp.main()
     }
+}
+
+/// See `--selftest-promise` above.
+func selfTestPromise(remote: String, destDir: URL) {
+    setvbuf(stdout, nil, _IONBF, 0)
+    _ = NSApplication.shared
+    guard let adb = try? AdbTransport.locateAdb() else { print("FAIL no adb"); exit(1) }
+    let session = AdbSession(adbURL: adb)
+    var finished = false
+    var passed = false
+    // Keep the main run loop turning while the async work runs: Foundation's Process needs it.
+    Task.detached {
+        defer { session.shutdown(); finished = true }
+        guard case .connected = await session.currentState() else { print("FAIL phone not connected"); return }
+        let folder = (remote as NSString).deletingLastPathComponent
+        guard let file = (try? await session.transport.listFiles(in: folder))?.first(where: { $0.path == remote }) else {
+            print("FAIL file not found on phone"); return
+        }
+        let delegate = PromiseDelegate(fetcher: FileFetcher(transport: session.transport))
+        let provider = NSFilePromiseProvider(fileType: "public.data", delegate: delegate)
+        provider.userInfo = PromiseInfo(file: file)
+        let name = delegate.filePromiseProvider(provider, fileNameForType: "public.data")
+        let target = destDir.appendingPathComponent(name)
+        try? FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+        let started = Date()
+        let error: Error? = await withCheckedContinuation { cont in
+            delegate.filePromiseProvider(provider, writePromiseTo: target) { cont.resume(returning: $0) }
+        }
+        if let error { print("FAIL \(error)"); return }
+        let attrs = try? FileManager.default.attributesOfItem(atPath: target.path)
+        let size = (attrs?[.size] as? NSNumber)?.int64Value
+        let mtime = attrs?[.modificationDate] as? Date
+        print("name promised: \(name)")
+        print("written: \(target.path)")
+        print("size \(size ?? -1) (phone: \(file.size)), timestamp kept: \(mtime.map { abs($0.timeIntervalSince(file.mtime)) < 2 } ?? false), took \(String(format: "%.2f", Date().timeIntervalSince(started)))s")
+        passed = size == file.size
+    }
+    while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    print(passed ? "PASS" : "FAIL")
+    exit(passed ? 0 : 1)
 }

@@ -1,18 +1,93 @@
 import SwiftUI
 import TransferKit
 
-/// The window once setup is done. (M2: connection status + a dry-run preview. M3 adds the
-/// browser, M4 the real "Import new photos" button.)
+enum SidebarSelection: Hashable {
+    case home                 // "Import new photos"
+    case phone(String)        // a folder on the phone
+}
+
+/// The window once setup is done: a Finder-style layout. Sidebar on the left (Import, the
+/// phone's folders, places on this Mac), content on the right.
 struct MainView: View {
     @Environment(AppModel.self) private var model
+    @State private var selection: SidebarSelection?
+
+    init(initialSelection: SidebarSelection? = .home) { _selection = State(initialValue: initialSelection) }
 
     var body: some View {
         VStack(spacing: 0) {
             StatusBar()
             Divider()
-            if model.connection.isConnected { ConnectedView() } else { DisconnectedView() }
+            if model.connection.isConnected, let browser = model.browser {
+                NavigationSplitView {
+                    SidebarView(browser: browser, selection: $selection)
+                        .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)
+                } detail: {
+                    switch selection {
+                    case .phone: BrowserDetail(model: browser)
+                    default: ConnectedView()
+                    }
+                }
+                .task { await browser.loadSidebar() }
+                .onChange(of: selection) { _, new in
+                    if case .phone(let path) = new { Task { await browser.open(path) } }
+                }
+            } else {
+                DisconnectedView()
+            }
         }
         .sheet(isPresented: Bindable(model).showGuide) { GuideSheet() }
+    }
+}
+
+struct SidebarView: View {
+    @Environment(AppModel.self) private var model
+    let browser: BrowserModel
+    @Binding var selection: SidebarSelection?
+
+    var body: some View {
+        List(selection: $selection) {
+            Section {
+                Label("Import new photos", systemImage: "square.and.arrow.down").tag(SidebarSelection.home)
+            }
+            ForEach(browser.groups) { group in
+                Section(group.title) {
+                    ForEach(group.folders) { folder in
+                        Label(folder.name, systemImage: "folder").tag(SidebarSelection.phone(folder.path))
+                    }
+                }
+            }
+            Section("On this Mac") {
+                if let library = model.settings.libraryURL { MacFolderRow(title: "Photo library", url: library, symbol: "photo.on.rectangle", browser: browser) }
+                if let backup = model.settings.backupURL { MacFolderRow(title: "Backup drive", url: backup, symbol: "externaldrive", browser: browser) }
+            }
+        }
+        .listStyle(.sidebar)
+    }
+}
+
+/// A place on this Mac. Click to open it in Finder; drop photos from the phone onto it to copy them there.
+struct MacFolderRow: View {
+    let title: String
+    let url: URL
+    let symbol: String
+    let browser: BrowserModel
+    @State private var targeted = false
+
+    var body: some View {
+        Button { NSWorkspace.shared.open(url) } label: {
+            Label(title, systemImage: symbol)
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, 2)
+        .background(targeted ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .dropDestination(for: URL.self) { urls, _ in
+            // The files were already pulled from the phone to fulfil the drag; copy them here.
+            browser.notice = browser.importDropped(urls, into: url)
+            return true
+        } isTargeted: { targeted = $0 }
+        .help("Open in Finder. Drop photos here to copy them.")
+        .accessibilityHint("Opens in Finder. You can drop photos from the phone onto it.")
     }
 }
 

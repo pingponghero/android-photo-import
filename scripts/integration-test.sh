@@ -52,4 +52,17 @@ out=$($CLI import --dest "$K" --limit 400 2>&1 | clean)
 [ -z "$(ls -A "$K" | grep staging)" ] && check "resume cleared staging" ok || check "resume cleared staging" "left behind"
 echo "$out" | grep -q "already synced" && check "resume skipped completed files" ok || check "resume skipped completed files" "$out"
 
+echo "== thumbnails (browser)"
+out=$($CLI thumbs --limit 30 2>&1); echo "$out" | sed 's/^/  /'
+echo "$out" | grep -q "photos, cold cache: 30/30" && check "30 of 30 photo thumbnails made" ok || check "30 of 30 photo thumbnails made" "see above"
+echo "$out" | grep -q "photos, warm cache: 30/30" && check "second pass served from cache" ok || check "second pass served from cache" "see above"
+
+echo "== drag-out (file promise) of the newest photo, read-only"
+swift build -q --product AndroidPhotoImport 2>&1 | grep -E "error:" && exit 1
+NEWEST=$($ADB exec-out "ls -t /sdcard/DCIM/Camera | grep -i '\.jpg$' | head -1" | tr -d '\r\n')
+P=$(mktemp -d "${TMPDIR:-/tmp}/api-promise.XXXXXX")
+out=$(timeout 60 .build/debug/AndroidPhotoImport --selftest-promise "/sdcard/DCIM/Camera/$NEWEST" "$P" 2>&1); echo "$out" | sed 's/^/  /'
+echo "$out" | grep -q "^PASS" && check "promise wrote the file with the right size and timestamp" ok || check "promise wrote the file with the right size and timestamp" "see above"
+rm -rf "$P"
+
 echo; echo "$pass passed, $fail failed"; [ "$fail" = 0 ]

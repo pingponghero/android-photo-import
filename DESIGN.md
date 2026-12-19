@@ -128,3 +128,23 @@ Goal: the user keeps **two local copies** (Mac + a connected backup drive) plus 
 - **Main window:** connection status, plain-language help for none / unauthorized ("look at your phone") / offline / multiple / adb error, and a read-only dry-run preview ("N new photos, X GB, into K folders"). The Import button is present but disabled until M4.
 - **UI review without a screen:** `AndroidPhotoImport --render-previews DIR` renders every screen state to PNG through an offscreen window.
 - **Not done / known gaps:** guide screenshots (waiting on user), app icon, VoiceOver pass beyond the basic labels, localization (English only), real-device click-through by the user.
+
+## 9. M3 status (browser, thumbnails, badges, drag-out)
+
+**Thumbnail decision (measured on the S23, replaces the plan in section 2):**
+
+| Method | Result |
+|---|---|
+| Android MediaStore thumbnail via `content read` | ~1.0 s **each** (50 took 51 s): Android starts a Java process per call. Works for videos. |
+| Pull the full JPEG and shrink with ImageIO (chosen for photos) | 100 photos cold: 4.8 s (48 ms each, 4 at a time); warm disk cache: 10 ms for all 100 |
+| Videos | MediaStore thumbnail only (pulling a whole video is too heavy): ~0.7-0.9 s each, lazily, cached |
+
+Thumbnails are 360 px JPEGs cached in `~/Library/Caches/AndroidPhotoImport/thumbnails`, keyed by path+size+mtime, trimmed to 500 MB (least recently used first). Requests for cells that scrolled off screen are cancelled before any phone work happens.
+
+**Built:** Finder-style window (sidebar of phone folders + "On this Mac" places; grid with a zoom slider); AppKit `NSCollectionView` grid (click / shift / cmd selection, arrow keys, Cmd-A); drag-out through `NSFilePromiseProvider` (file pulled only when dropped, original name and timestamp kept, never overwrites, no partial file at the destination); Quick Look on Space (pulls the file to a temp folder first); right-click "Quick Look / Copy to Mac... / Show Copy in Finder"; "Copy to Mac..." button; green checkmark on files already in the library with the footer note that moved/renamed files are not recognized; dropping phone files onto "Photo library" / "Backup drive" in the sidebar copies them there.
+
+**Verified by automation:** 67 unit tests (thumbnail cache/service incl. scroll-away cancellation, file fetcher, library index, media kinds); on the real S23: 100 thumbnails benchmark, and the exact file-promise code Finder calls on a drop (`--selftest-promise`) writes the right file with size and timestamp; offscreen renders of the whole window (`--render-browser`, synthetic photos so no real pictures are shown); integration script 13/13.
+
+**NOT verified by automation (needs a person with a mouse):** an actual drag from the grid to Finder/Desktop; multi-item drags; Quick Look panel; right-click menu; sidebar drop-to-copy (relies on SwiftUI receiving the fulfilled file promise as a file URL, the least certain part); keyboard navigation feel; VoiceOver.
+
+**Known gaps:** list view (grid only so far); sorting options (newest first only); no folder navigation inside the phone folders (flat listing, which matches how the camera folders are laid out); the window opens on "Import new photos" and shows a folder only after a click in the sidebar.

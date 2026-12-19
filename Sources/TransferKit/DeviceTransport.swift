@@ -29,6 +29,13 @@ public protocol DeviceTransport: Sendable {
     /// undo. Throws if any file could not be removed (the others may still have been removed).
     func delete(_ remotePaths: [String]) async throws
 
+    /// Full paths of the folders directly inside `folder` (for the browser's sidebar).
+    func listDirectories(in folder: String) async throws -> [String]
+
+    /// Android's own thumbnail for a file, from the MediaStore. Slow (about a second per call,
+    /// because Android starts a Java process), so only used for videos. nil if there is none.
+    func mediaStoreThumbnail(of remotePath: String, kind: MediaKind) async throws -> Data?
+
     /// Best effort: asks Android to refresh its media database so Gallery stops showing
     /// deleted files. Never throws for "didn't work".
     func rescanMedia(_ remotePaths: [String]) async

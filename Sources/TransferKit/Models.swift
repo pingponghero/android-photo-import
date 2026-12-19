@@ -15,6 +15,22 @@ public struct RemoteFile: Hashable, Sendable {
     public var name: String { (path as NSString).lastPathComponent }
 }
 
+public enum MediaKind: Sendable {
+    case image, video, other
+
+    public static func of(name: String) -> MediaKind {
+        switch (name as NSString).pathExtension.lowercased() {
+        case "jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "dng", "bmp", "avif": return .image
+        case "mp4", "mov", "m4v", "3gp", "mkv", "webm": return .video
+        default: return .other
+        }
+    }
+}
+
+extension RemoteFile {
+    public var kind: MediaKind { MediaKind.of(name: name) }
+}
+
 /// Where a file's date came from. Shown per file so the user can see why it landed in a folder.
 public enum DateSource: String, Codable, Sendable {
     case filename   // Samsung style: 20250720_143022.jpg

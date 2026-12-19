@@ -34,6 +34,44 @@ enum PreviewRenderer {
 
     /// Renders through a real (never shown) window, so AppKit-backed controls such as buttons
     /// draw properly. SwiftUI's ImageRenderer shows them as placeholder boxes.
+    /// Renders the phone browser with the pretend phone: grid, thumbnails, checkmarks, selection.
+    static func renderBrowser(to dir: URL) async {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let phone = PreviewTransport()
+        let library = FileManager.default.temporaryDirectory.appendingPathComponent("api-preview-lib-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: library) }
+        let template = try! FolderTemplate()
+        for f in phone.onMacNames() {                       // pretend these were imported earlier
+            guard let date = DateResolver.dateFromFilename(f.name) else { continue }
+            let folder = library.appendingPathComponent(template.render(date))
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? Data(count: Int(f.size)).write(to: folder.appendingPathComponent(f.name))
+        }
+        let cache = ThumbnailCache(directory: FileManager.default.temporaryDirectory.appendingPathComponent("api-preview-cache-\(UUID().uuidString)"))
+        let browser = BrowserModel(transport: phone, library: LibraryIndex(root: library, template: template), cache: cache)
+        var settings = AppSettings(); settings.libraryPath = library.path; settings.setupCompleted = true
+        let deviceInfo = DeviceInfo(serial: "EXAMPLE0SERIAL", model: "SM_S911U")
+        let model = AppModel.forPreview(adb: .ready(path: "/x"), connection: .connected(deviceInfo), settings: settings, browser: browser)
+        await browser.loadSidebar()
+        browser.selection = Set(browser.items.prefix(3).map(\.id))
+        let host = NSHostingView(rootView: MainView(initialSelection: .phone("/sdcard/DCIM/Camera")).environment(model)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        host.frame = NSRect(x: 0, y: 0, width: 1000, height: 640)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        for _ in 0..<40 {                                    // let the cells appear and their thumbnails arrive
+            host.layoutSubtreeIfNeeded(); host.displayIfNeeded()
+            // Suspend (don't spin a nested run loop): that lets the cells' own tasks run on the main actor.
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        host.layoutSubtreeIfNeeded(); host.displayIfNeeded()
+        if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("20-browser.png"))
+        }
+        print("rendered browser to \(dir.path)")
+    }
+
     private static func write<V: View>(_ view: V, name: String, dir: URL) {
         _ = NSApplication.shared
         let size = NSSize(width: 720, height: name.hasPrefix("11") ? 620 : 560)
