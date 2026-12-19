@@ -119,3 +119,30 @@ final class ConnectionTextTests: XCTestCase {
         XCTAssertFalse(ConnectionState.noDevice.headline.lowercased().contains("adb"))
     }
 }
+
+final class UpdateCheckerTests: XCTestCase {
+    private func checker(_ json: String) -> UpdateChecker {
+        UpdateChecker(endpoint: URL(string: "https://example.invalid/x")!, fetch: { _ in Data(json.utf8) })
+    }
+    func testVersionComparison() {
+        XCTAssertTrue(UpdateChecker.isNewer("0.10.0", than: "0.9.2"))
+        XCTAssertTrue(UpdateChecker.isNewer("1.0", than: "0.9.9"))
+        XCTAssertFalse(UpdateChecker.isNewer("0.1.0", than: "0.1.0"))
+        XCTAssertFalse(UpdateChecker.isNewer("0.1", than: "0.1.0"))
+        XCTAssertFalse(UpdateChecker.isNewer("0.0.9", than: "0.1.0"))
+        XCTAssertFalse(UpdateChecker.isNewer("0.1.0-beta", than: "0.1.0"))
+    }
+    func testNewerReleaseIsReported() async {
+        let r = await checker(#"{"tag_name":"v0.2.0","html_url":"https://github.com/o/r/releases/tag/v0.2.0"}"#).check(currentVersion: "0.1.0")
+        XCTAssertEqual(r, .available(version: "0.2.0", url: URL(string: "https://github.com/o/r/releases/tag/v0.2.0")!))
+    }
+    func testSameVersionIsUpToDate() async {
+        let r = await checker(#"{"tag_name":"v0.1.0","html_url":"https://github.com/o/r/releases/tag/v0.1.0"}"#).check(currentVersion: "0.1.0")
+        XCTAssertEqual(r, .upToDate(current: "0.1.0"))
+    }
+    func testGarbageAndErrorsFailGently() async {
+        if case .failed = await checker("not json").check(currentVersion: "0.1.0") {} else { XCTFail() }
+        let broken = UpdateChecker(endpoint: URL(string: "https://example.invalid/x")!, fetch: { _ in throw URLError(.notConnectedToInternet) })
+        if case .failed = await broken.check(currentVersion: "0.1.0") {} else { XCTFail() }
+    }
+}

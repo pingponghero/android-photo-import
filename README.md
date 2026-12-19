@@ -25,6 +25,7 @@ What it adds on top of raw speed:
 
 1. Download the `.dmg` from the [Releases](../../releases) page, open it, drag the app to Applications.
 2. Open it. On first launch it downloads Google's official `platform-tools` (which contains adb) and checks it against a pinned SHA-256. Nothing else to install: no Terminal, no Homebrew.
+   The only other network request the app ever makes is the optional *Check for Updates…* menu item, which reads GitHub's public "latest release" page. No telemetry.
 3. Follow the on-screen steps to turn on **USB debugging** on the phone (Settings → About phone → Software information → tap *Build number* 7 times; then Settings → Developer options → *USB debugging*). Approve the "Allow USB debugging?" prompt on the phone.
 
 Requires macOS 14 or later (Apple Silicon or Intel).
@@ -50,7 +51,7 @@ Deleting is the part of this app to take seriously. What it does:
 - **Only DCIM and Pictures** are imported by default (the browser can also open Download, Movies and Documents).
 - **USB only.** No Wi-Fi or wireless adb. One phone at a time.
 - **"Already on your Mac" is name + size + expected folder**, so files you moved or renamed afterwards get copied again.
-- **No automatic updates yet.** Download newer versions from [Releases](../../releases).
+- **No automatic updates.** *Android Photo Import → Check for Updates…* tells you if a newer release exists and opens its download page; you replace the app yourself.
 - **Not on the Mac App Store** (not sandboxed) and **needs internet once** to download adb.
 - **Deleting from the phone** can't be undone, and what happens to your Google Photos copy depends on your settings (see above).
 - Tested with Apple Silicon only so far. The app is built universal, but Intel Macs are untested.

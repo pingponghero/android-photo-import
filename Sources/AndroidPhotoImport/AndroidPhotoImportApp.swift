@@ -20,6 +20,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
+/// "Check for Updates…": asks GitHub for the latest release and, if there is one, offers to open its page.
+@MainActor
+enum UpdatePrompt {
+    static func run() async {
+        let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+        let result = await UpdateChecker().check(currentVersion: current)
+        let alert = NSAlert()
+        switch result {
+        case .available(let version, let url):
+            alert.messageText = "Version \(version) is available"
+            alert.informativeText = "You have \(current). The download page opens in your browser; replace the app in Applications with the new one. Your settings and history are kept."
+            alert.addButton(withTitle: "Open Download Page")
+            alert.addButton(withTitle: "Not Now")
+            if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(url) }
+        case .upToDate(let current):
+            alert.messageText = "You're up to date"
+            alert.informativeText = "Android Photo Import \(current) is the latest version."
+            alert.runModal()
+        case .failed(let why):
+            alert.alertStyle = .warning
+            alert.messageText = "Couldn't check for updates"
+            alert.informativeText = why
+            alert.runModal()
+        }
+    }
+}
+
 struct AndroidPhotoImportApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     private let model = AppModel.shared
@@ -29,6 +56,9 @@ struct AndroidPhotoImportApp: App {
             RootView().environment(model)
         }
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Task { await UpdatePrompt.run() } }
+            }
             CommandGroup(after: .help) {
                 Button("USB Debugging Guide") { model.showGuide = true }
             }
