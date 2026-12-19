@@ -67,6 +67,24 @@ enum PreviewRenderer {
             host.cacheDisplay(in: host.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("20-browser.png"))
         }
+        // The month view: same grid, filtered to one month, opened from the month picker.
+        let monthBrowser = BrowserModel(transport: phone, library: LibraryIndex(root: library, template: template), cache: cache)
+        monthBrowser.items = browser.items
+        monthBrowser.selection = Set(browser.items.prefix(2).map(\.id))
+        let key = MonthKey(year: 2026, month: 12)
+        let summary = MonthSummary(key: key, folder: "2026/[12] December", newCount: browser.items.count - browser.onMacCount,
+                                   newBytes: 0, alreadyOnMac: browser.onMacCount)
+        let imp = ImportModel(app: model, stage: .ready, months: [summary], selected: [key])
+        let host2 = NSHostingView(rootView: MonthDetailView(model: imp, browser: monthBrowser, month: summary)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        host2.frame = NSRect(x: 0, y: 0, width: 860, height: 600)
+        let window2 = NSWindow(contentRect: host2.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window2.contentView = host2
+        for _ in 0..<40 { host2.layoutSubtreeIfNeeded(); host2.displayIfNeeded(); try? await Task.sleep(nanoseconds: 100_000_000) }
+        if let rep = host2.bitmapImageRepForCachingDisplay(in: host2.bounds) {
+            host2.cacheDisplay(in: host2.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("21-month-detail.png"))
+        }
         print("rendered browser to \(dir.path)")
     }
 

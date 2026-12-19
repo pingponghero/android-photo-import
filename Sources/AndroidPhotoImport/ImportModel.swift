@@ -71,10 +71,43 @@ final class ImportModel {
             self.plan = plan
             months = plan.months(template: template)
             selected = selected.filter { key in months.contains { $0.key == key && $0.newCount > 0 } }
+            fillMonthBrowser()
         } catch {
             scanError = "Couldn't read the phone: \(error)"
         }
         stage = .ready
+    }
+
+    // MARK: looking inside a month
+
+    var openMonthKey: MonthKey?
+    private(set) var monthBrowser: BrowserModel?
+
+    /// Shows the photos behind one month row, with thumbnails, before anything is imported.
+    func openMonth(_ key: MonthKey) {
+        guard let transport = app.transport, plan != nil else { return }
+        let browser = BrowserModel(transport: transport, library: app.libraryIndex())
+        browser.reloadOverride = { [weak self] in await self?.scan() }
+        monthBrowser = browser
+        openMonthKey = key
+        fillMonthBrowser()
+    }
+
+    func closeMonth() { openMonthKey = nil; monthBrowser = nil }
+
+    private func fillMonthBrowser() {
+        guard let key = openMonthKey, let browser = monthBrowser, let plan else { return }
+        var items: [BrowserItem] = []
+        for f in plan.toCopy where MonthKey(f.date) == key { items.append(BrowserItem(file: f.remote, status: .notOnMac)) }
+        for f in plan.alreadyPresent where MonthKey(f.date) == key { items.append(BrowserItem(file: f.remote, status: .onMac(f.target))) }
+        for c in plan.conflicts where MonthKey(c.file.date) == key {
+            if case .differentSizeAtTarget(let size) = c.reason {
+                items.append(BrowserItem(file: c.file.remote, status: .differentFileThere(c.file.target, existingSize: size)))
+            } else { items.append(BrowserItem(file: c.file.remote, status: .notOnMac)) }
+        }
+        if items.isEmpty { closeMonth(); return }
+        browser.items = items.sorted { $0.file.mtime > $1.file.mtime }
+        browser.selection = browser.selection.filter { id in items.contains { $0.id == id } }
     }
 
     // MARK: selection and totals

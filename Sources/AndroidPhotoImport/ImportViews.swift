@@ -11,8 +11,14 @@ struct ImportHomeView: View {
             Page(symbol: "iphone.gen3.radiowaves.left.and.right", title: "Looking at your phone…",
                  subtitle: "Reading your photo list. This takes a few seconds.") { ProgressView() }
         case .ready:
-            MonthPicker(model: model)
-                .sheet(isPresented: Bindable(model).showPreflight) { PreflightSheet(model: model) }
+            Group {
+                if let key = model.openMonthKey, let browser = model.monthBrowser, let month = model.months.first(where: { $0.key == key }) {
+                    MonthDetailView(model: model, browser: browser, month: month)
+                } else {
+                    MonthPicker(model: model)
+                }
+            }
+            .sheet(isPresented: Bindable(model).showPreflight) { PreflightSheet(model: model) }
         case .running:
             ImportProgressView(model: model)
         case .finished:
@@ -122,6 +128,9 @@ struct MonthRow: View {
                 Label("\(month.conflicts)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     .help("\(month.conflicts) files have the same name as a different file already on your Mac. They are left alone.")
             }
+            Button { model.openMonth(month.key) } label: { Image(systemName: "chevron.right.circle") }
+                .buttonStyle(.borderless).help("See the photos in \(month.key.label)")
+                .accessibilityLabel("See photos in \(month.key.label)")
         }
         .contentShape(Rectangle())
         .onTapGesture { if !done { model.toggle(month.key) } }
@@ -237,5 +246,62 @@ struct ImportProgressView: View {
     private func eta(_ seconds: Double) -> String {
         let t = Int(seconds)
         return t >= 3600 ? "\(t / 3600)h \((t % 3600) / 60)m" : t >= 60 ? "\(t / 60)m \(t % 60)s" : "\(t)s"
+    }
+}
+
+// MARK: inside one month
+
+/// The photos behind a month row: thumbnails, which are already on the Mac, and an import checkbox.
+struct MonthDetailView: View {
+    let model: ImportModel
+    let browser: BrowserModel
+    let month: MonthSummary
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            PhotoGrid(model: browser, items: browser.items, thumbSize: browser.thumbSize, selection: browser.selection)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let notice = browser.notice {
+                HStack {
+                    Image(systemName: "info.circle"); Text(notice); Spacer()
+                    Button("OK") { browser.notice = nil }.buttonStyle(.link)
+                }
+                .padding(8).background(.thinMaterial)
+            }
+            Divider()
+            footer
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Button { model.closeMonth() } label: { Label("All months", systemImage: "chevron.left") }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(month.key.label).font(.title3.weight(.semibold))
+                Text("\(month.newCount.formatted()) new · \(month.alreadyOnMac.formatted()) already on your Mac · goes to \(month.folder)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Slider(value: Bindable(browser).thumbSize, in: 90...260).frame(width: 110).accessibilityLabel("Thumbnail size")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            Text(browser.selection.isEmpty
+                 ? "A checkmark means it's already on your Mac and will be skipped. Space for Quick Look, Delete to remove from the phone."
+                 : "\(browser.selection.count.formatted()) selected. Drag to Finder, or press Delete to remove from the phone.")
+                .font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            if month.newCount > 0 {
+                Toggle("Import this month", isOn: Binding(get: { model.selected.contains(month.key) }, set: { _ in model.toggle(month.key) }))
+                    .toggleStyle(.checkbox)
+                Button("Back to months") { model.closeMonth() }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
     }
 }

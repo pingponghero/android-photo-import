@@ -73,7 +73,12 @@ final class BrowserModel {
     // MARK: folder contents
 
     /// Re-reads the open folder (after an import or a delete) so checkmarks and files are current.
-    func reloadCurrentFolder() async { if let f = currentFolder { await open(f) } }
+    func reloadCurrentFolder() async {
+        if let reload = reloadOverride { await reload() } else if let f = currentFolder { await open(f) }
+    }
+
+    /// Set when this browser shows something other than a phone folder (the month view in Import).
+    var reloadOverride: (() async -> Void)?
 
     func open(_ folder: String) async {
         currentFolder = folder; isLoading = true; errorMessage = nil; selection = []; items = []
