@@ -179,12 +179,15 @@ struct PhotoGrid: NSViewRepresentable {
             let menu = NSMenu()
             menu.addItem(withTitle: "Quick Look", action: #selector(quickLook), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Copy to Mac…", action: #selector(copyToMac), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Delete from Phone…", action: #selector(deleteFromPhone), keyEquivalent: "").target = self
             if case .onMac = items[indexPath.item].status {
                 menu.addItem(withTitle: "Show Copy in Finder", action: #selector(showInFinder), keyEquivalent: "").target = self
             }
             return menu
         }
         @objc func copyToMac() { model.copySelectionWithPanel() }
+        @objc func deleteFromPhone() { model.deleteSelectionFromPhone() }
         @objc func showInFinder() {
             let urls = model.selectedItems.compactMap { item -> URL? in if case .onMac(let u) = item.status { return u } else { return nil } }
             NSWorkspace.shared.activateFileViewerSelecting(urls)
@@ -223,7 +226,11 @@ final class GridCollectionView: NSCollectionView {
     weak var coordinator: PhotoGrid.Coordinator?
 
     override func keyDown(with event: NSEvent) {
-        if event.characters == " " { coordinator?.quickLook() } else { super.keyDown(with: event) }
+        switch event.keyCode {
+        case 51, 117: coordinator?.deleteFromPhone()          // Delete and forward-delete keys
+        default:
+            if event.characters == " " { coordinator?.quickLook() } else { super.keyDown(with: event) }
+        }
     }
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let ip = indexPathForItem(at: convert(event.locationInWindow, from: nil)) else { return nil }

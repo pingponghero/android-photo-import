@@ -3,6 +3,7 @@ import TransferKit
 
 enum SidebarSelection: Hashable {
     case home                 // "Import new photos"
+    case history
     case phone(String)        // a folder on the phone
 }
 
@@ -25,7 +26,9 @@ struct MainView: View {
                 } detail: {
                     switch selection {
                     case .phone: BrowserDetail(model: browser)
-                    default: ConnectedView()
+                    case .history: HistoryView()
+                    default:
+                        if let importer = model.importer { ImportHomeView(model: importer) } else { ProgressView() }
                     }
                 }
                 .task { await browser.loadSidebar() }
@@ -49,6 +52,7 @@ struct SidebarView: View {
         List(selection: $selection) {
             Section {
                 Label("Import new photos", systemImage: "square.and.arrow.down").tag(SidebarSelection.home)
+                Label("History", systemImage: "clock").tag(SidebarSelection.history)
             }
             ForEach(browser.groups) { group in
                 Section(group.title) {
@@ -58,21 +62,19 @@ struct SidebarView: View {
                 }
             }
             Section("On this Mac") {
-                if let library = model.settings.libraryURL { MacFolderRow(title: "Photo library", url: library, symbol: "photo.on.rectangle", browser: browser) }
-                if let backup = model.settings.backupURL { MacFolderRow(title: "Backup drive", url: backup, symbol: "externaldrive", browser: browser) }
+                if let library = model.settings.libraryURL { MacFolderRow(title: "Photo library", url: library, symbol: "photo.on.rectangle") }
+                if let backup = model.settings.backupURL { MacFolderRow(title: "Backup drive", url: backup, symbol: "externaldrive") }
             }
         }
         .listStyle(.sidebar)
     }
 }
 
-/// A place on this Mac. Click to open it in Finder; drop photos from the phone onto it to copy them there.
+/// A place on this Mac. Click to open it in Finder.
 struct MacFolderRow: View {
     let title: String
     let url: URL
     let symbol: String
-    let browser: BrowserModel
-    @State private var targeted = false
 
     var body: some View {
         Button { NSWorkspace.shared.open(url) } label: {
@@ -80,14 +82,8 @@ struct MacFolderRow: View {
         }
         .buttonStyle(.plain)
         .padding(.vertical, 2)
-        .background(targeted ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 6))
-        .dropDestination(for: URL.self) { urls, _ in
-            // The files were already pulled from the phone to fulfil the drag; copy them here.
-            browser.notice = browser.importDropped(urls, into: url)
-            return true
-        } isTargeted: { targeted = $0 }
-        .help("Open in Finder. Drop photos here to copy them.")
-        .accessibilityHint("Opens in Finder. You can drop photos from the phone onto it.")
+        .help("Open in Finder")
+        .accessibilityHint("Opens in Finder")
     }
 }
 
@@ -123,39 +119,5 @@ struct DisconnectedView: View {
         case .adbError: "exclamationmark.triangle"
         default: "cable.connector"
         }
-    }
-}
-
-struct ConnectedView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        Page(symbol: "photo.on.rectangle.angled", title: "Your phone is ready") {
-            VStack(spacing: 14) {
-                if let p = model.preview {
-                    VStack(spacing: 4) {
-                        Text("\(p.newCount.formatted()) new photos and videos").font(.title2.weight(.semibold))
-                        Text("\(byteString(p.newBytes)) · \(p.folders) folders · \(p.alreadySynced.formatted()) already on this Mac")
-                            .foregroundStyle(.secondary)
-                    }
-                    if p.conflicts > 0 {
-                        Notice(kind: .warning, text: "\(p.conflicts) files have the same name as a different file already on your Mac. They will be left alone.")
-                    }
-                } else if model.previewBusy {
-                    ProgressView("Looking at your phone…")
-                } else if let error = model.previewError {
-                    Notice(kind: .warning, text: error)
-                }
-                HStack {
-                    Button("Check for new photos") { model.refreshPreview() }
-                        .disabled(model.previewBusy || model.settings.libraryPath == nil)
-                    Button("Import new photos") {}.buttonStyle(.borderedProminent).disabled(true)
-                        .help("Coming in the next update")
-                }.controlSize(.large)
-                Text("Importing is coming in the next update. For now, this checks what's on your phone without copying anything.")
-                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
-            }
-        }
-        .task(id: model.connection) { if model.preview == nil { model.refreshPreview() } }
     }
 }

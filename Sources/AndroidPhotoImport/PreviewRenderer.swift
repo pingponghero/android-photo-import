@@ -21,8 +21,6 @@ enum PreviewRenderer {
             ("5-setup-phone-connected", .forPreview(adb: .ready(path: "/x"), connection: .connected(phone), step: .phone)),
             ("6-setup-library", .forPreview(adb: .ready(path: "/x"), connection: .connected(phone), settings: partial, step: .library)),
             ("7-setup-backup", .forPreview(adb: .ready(path: "/x"), connection: .connected(phone), settings: partial, step: .backup)),
-            ("8-main-connected", .forPreview(adb: .ready(path: "/x"), connection: .connected(phone), settings: done,
-                preview: PhonePreview(newCount: 2341, newBytes: 8_200_000_000, alreadySynced: 4118, folders: 14, conflicts: 0))),
             ("9-main-offline", .forPreview(adb: .ready(path: "/x"), connection: .offline(phone), settings: done)),
             ("10-main-multiple", .forPreview(adb: .ready(path: "/x"), connection: .multiple([phone, DeviceInfo(serial: "B", model: "Pixel_8")]), settings: done)),
         ]
@@ -70,6 +68,66 @@ enum PreviewRenderer {
             try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("20-browser.png"))
         }
         print("rendered browser to \(dir.path)")
+    }
+
+    /// Renders the import screens (month picker, pre-flight, progress, report) with made-up data.
+    static func renderImport(to dir: URL) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let lib = FileManager.default.temporaryDirectory.appendingPathComponent("api-preview-import-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: lib, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: lib) }
+        var settings = AppSettings(); settings.libraryPath = lib.path; settings.setupCompleted = true
+        settings.backupPath = "/Volumes/Backup/Photos"
+        let app = AppModel.forPreview(adb: .ready(path: "/x"), connection: .connected(DeviceInfo(serial: "R3CW", model: "SM_S911U")), settings: settings)
+        let template = try! FolderTemplate()
+        func month(_ y: Int, _ m: Int, new: Int, gb: Double, have: Int = 0, conflicts: Int = 0) -> MonthSummary {
+            var s = MonthSummary(key: MonthKey(year: y, month: m), folder: template.render(ResolvedDate(year: y, month: m, day: 1, source: .filename)))
+            s.newCount = new; s.newBytes = Int64(gb * 1e9); s.alreadyOnMac = have; s.conflicts = conflicts; return s
+        }
+        let months = [month(2026, 12, new: 56, gb: 0.24), month(2026, 11, new: 35, gb: 0.43, have: 12), month(2026, 10, new: 0, gb: 0, have: 66),
+                      month(2026, 9, new: 132, gb: 1.1, conflicts: 2), month(2026, 1, new: 59, gb: 0.41),
+                      month(2025, 12, new: 78, gb: 0.4), month(2025, 11, new: 0, gb: 0, have: 63), month(2025, 10, new: 88, gb: 0.94)]
+        let jan = MonthKey(year: 2026, month: 1), dec = MonthKey(year: 2026, month: 12)
+
+        let ready = ImportModel(app: app, stage: .ready, months: months, selected: [jan, dec])
+        write(ImportHomeView(model: ready).environment(app), name: "30-import-months", dir: dir, size: NSSize(width: 820, height: 620))
+        write(PreflightSheet(model: ready), name: "31-import-preflight", dir: dir, size: NSSize(width: 560, height: 380))
+
+        let p = ImportProgress(filesDone: 1203, filesTotal: 2341, bytesDone: 4_100_000_000, bytesTotal: 8_200_000_000, elapsed: 28)
+        let running = ImportModel(app: app, stage: .running, months: months, progress: p)
+        running.recentFiles = ["20260105_101500.jpg", "20260105_101502.jpg", "20260105_101512.mp4", "20260105_101540.jpg", "20260106_081000.jpg"]
+        write(ImportHomeView(model: running).environment(app), name: "32-import-progress", dir: dir, size: NSSize(width: 820, height: 620))
+
+        // A report whose files really exist on disk, so the thumbnail strip has something to show.
+        var record = ImportRecord()
+        record.months = [dec, jan]; record.seconds = 31; record.alreadyOnMac = 12
+        for i in 0..<10 {
+            let folder = lib.appendingPathComponent("2026/[1] January"); try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let path = folder.appendingPathComponent(String(format: "202601%02d_101500.jpg", i + 1))
+            try? PreviewTransport.gradient(seed: i * 3 + 1, portrait: i % 3 == 0).write(to: path)
+            record.files.append(FileRecord(PlannedFile(remote: RemoteFile(path: "/sdcard/DCIM/Camera/" + path.lastPathComponent, size: 3_900_000, mtime: Date()),
+                sourceFolder: "/sdcard/DCIM/Camera", date: ResolvedDate(year: 2026, month: 1, day: i + 1, source: i == 9 ? .exif : .filename), target: path)))
+        }
+        record.datedByFallback = 1
+        record.conflicts = [ProblemRecord(name: "20260108_090000.jpg", detail: "A different file with this name is already in the folder (2 bytes). Left alone.")]
+        record.backupPath = "/Volumes/Backup/Photos"; record.backupCopied = 10
+        let finished = ImportModel(app: app, stage: .finished, months: months, record: record)
+        write(ImportHomeView(model: finished).environment(app), name: "33-import-report", dir: dir, size: NSSize(width: 820, height: 980))
+        finished.cloudBackupChecked = true; finished.cleanState = .trialDone(removed: 1)
+        write(ImportHomeView(model: finished).environment(app), name: "34-import-report-trial", dir: dir, size: NSSize(width: 820, height: 980))
+        print("rendered import screens to \(dir.path)")
+    }
+
+    private static func write<V: View>(_ view: V, name: String, dir: URL, size: NSSize) {
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded(); host.displayIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("\(name).png"))
     }
 
     private static func write<V: View>(_ view: V, name: String, dir: URL) {

@@ -5,6 +5,9 @@ public struct PlannedFile: Hashable, Sendable {
     public var sourceFolder: String
     public var date: ResolvedDate
     public var target: URL
+    public init(remote: RemoteFile, sourceFolder: String, date: ResolvedDate, target: URL) {
+        self.remote = remote; self.sourceFolder = sourceFolder; self.date = date; self.target = target
+    }
 }
 
 public enum ConflictReason: Hashable, Sendable {

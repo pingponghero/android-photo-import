@@ -21,7 +21,7 @@ func fail(_ message: String) -> Never {
 }
 
 var args = Array(CommandLine.arguments.dropFirst())
-guard let command = args.first, ["devices", "plan", "import", "install-adb", "thumbs"].contains(command) else { fail(usage) }
+guard let command = args.first, ["devices", "plan", "import", "install-adb", "thumbs", "months"].contains(command) else { fail(usage) }
 args.removeFirst()
 
 // `transfer install-adb [DIR]`: the same one-time download the app does (for testing and CI).
@@ -45,6 +45,7 @@ var checksum = false, includeTrashed = false
 var adbPath: String?
 var limit: Int?
 var onlyName: String?
+var monthCodes: [MonthKey] = []
 var backupDir: URL?
 var deleteAfter = false
 var includeSynced = false
@@ -64,6 +65,9 @@ while i < args.count {
     case "--checksum": checksum = true
     case "--include-trashed": includeTrashed = true
     case "--adb": adbPath = value("--adb")
+    case "--month": // YYYY-MM, repeatable: import only these months
+        guard let m = MonthKey(code: value("--month")) else { fail("--month needs YYYY-MM, like 2026-01") }
+        monthCodes.append(m)
     case "--only": onlyName = value("--only")        // only files with this exact name
     case "--backup": backupDir = URL(fileURLWithPath: (value("--backup") as NSString).expandingTildeInPath)
     case "--include-synced": includeSynced = true     // with --delete: also files copied by an EARLIER run (still checksum-verified)
@@ -135,6 +139,15 @@ func run() async {
               "\(plan.alreadyPresent.count) already synced, \(plan.toCopy.count) to copy " +
               "(\(humanBytes(plan.totalBytes))) into \(plan.targetFolders.count) folders, " +
               "\(plan.conflicts.count) conflicts, \(plan.excluded.count) excluded")
+        if !monthCodes.isEmpty { plan = plan.restricted(to: Set(monthCodes)); print("  limited to months: " + monthCodes.map(\.label).joined(separator: ", ")) }
+        if command == "months" {
+            print(String(format: "%-18@ %7@ %10@ %8@  %@", "Month" as NSString, "New" as NSString, "Size" as NSString, "On Mac" as NSString, "Goes to"))
+            for m in plan.months(template: template) {
+                print(String(format: "%-18@ %7d %10@ %8d  %@%@", m.key.label as NSString, m.newCount, humanBytes(m.newBytes) as NSString,
+                             m.alreadyOnMac, m.folder as NSString, m.conflicts > 0 ? "  (\(m.conflicts) conflicts)" : ""))
+            }
+            await shutdown(); return
+        }
         if let onlyName {
             plan.toCopy = plan.toCopy.filter { $0.remote.name == onlyName }
             plan.alreadyPresent = plan.alreadyPresent.filter { $0.remote.name == onlyName }

@@ -10,6 +10,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var sources = PlanOptions.defaultSources
     public var checksumMode = false
     public var setupCompleted = false
+    /// The user tried deleting ONE photo and confirmed its cloud copy survived (see DESIGN.md section 7).
+    public var cloudTrialConfirmed = false
 
     public init() {}
 

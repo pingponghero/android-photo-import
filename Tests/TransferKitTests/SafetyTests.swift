@@ -152,3 +152,42 @@ final class PhoneCleanerTests: EngineTestCase {
         XCTAssertEqual(r.skipped.map(\.reason), [.deleteFailed])
     }
 }
+
+final class DirectDeleterTests: XCTestCase {
+    var logFile: URL!
+    override func setUp() { logFile = FileManager.default.temporaryDirectory.appendingPathComponent("api-del-\(UUID().uuidString).log") }
+    override func tearDown() { try? FileManager.default.removeItem(at: logFile) }
+
+    func files(_ t: FakeTransport, _ n: Int) -> [RemoteFile] {
+        (0..<n).map { i in
+            t.add("/p/\(i).jpg", bytes: 100)
+            return RemoteFile(path: "/p/\(i).jpg", size: 100, mtime: Date())
+        }
+    }
+
+    func testDeletesApprovedFilesLogsThemAndRescans() async {
+        let t = FakeTransport(); let fs = files(t, 3)
+        let r = await DirectDeleter(transport: t, log: ManualDeletionLog(file: logFile)).delete(fs, approval: DeletionApproval(fileCount: 3, totalBytes: 300))
+        XCTAssertEqual(r.deleted.count, 3); XCTAssertEqual(r.freedBytes, 300)
+        XCTAssertNil(t.entry("/p/0.jpg")); XCTAssertEqual(t.rescanned.count, 3)
+        let log = try? String(contentsOf: logFile)
+        XCTAssertEqual(log?.split(separator: "\n").count, 3); XCTAssertTrue(log?.contains("/p/1.jpg") == true)
+    }
+
+    func testRefusesWithoutEnoughApprovalOrTooManyFiles() async {
+        let t = FakeTransport(); let fs = files(t, 3)
+        let d = DirectDeleter(transport: t, log: nil)
+        let a = await d.delete(fs, approval: DeletionApproval(fileCount: 2, totalBytes: 300))
+        XCTAssertNotNil(a.abortReason); XCTAssertTrue(t.deleteCalls.isEmpty)
+        let big = files(t, DirectDeleter.maxFilesPerAction + 1)
+        let b = await d.delete(big, approval: DeletionApproval(fileCount: 999, totalBytes: 1 << 30))
+        XCTAssertNotNil(b.abortReason); XCTAssertTrue(t.deleteCalls.isEmpty)
+    }
+
+    func testReportsExactlyWhichFilesFailed() async {
+        let t = FakeTransport(); let fs = files(t, 3); t.undeletable = ["/p/1.jpg"]
+        let r = await DirectDeleter(transport: t, log: ManualDeletionLog(file: logFile)).delete(fs, approval: DeletionApproval(fileCount: 3, totalBytes: 300))
+        XCTAssertEqual(r.deleted.map(\.path).sorted(), ["/p/0.jpg", "/p/2.jpg"]); XCTAssertEqual(r.failed.map(\.path), ["/p/1.jpg"])
+        XCTAssertFalse((try? String(contentsOf: logFile))?.contains("/p/1.jpg") ?? false, "only files that were really deleted are logged")
+    }
+}

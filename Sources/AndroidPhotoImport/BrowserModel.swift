@@ -72,6 +72,9 @@ final class BrowserModel {
 
     // MARK: folder contents
 
+    /// Re-reads the open folder (after an import or a delete) so checkmarks and files are current.
+    func reloadCurrentFolder() async { if let f = currentFolder { await open(f) } }
+
     func open(_ folder: String) async {
         currentFolder = folder; isLoading = true; errorMessage = nil; selection = []; items = []
         do {
@@ -126,15 +129,50 @@ final class BrowserModel {
         Task { await copySelection(to: folder) }
     }
 
-    /// Files dropped onto a Mac folder in the sidebar arrive as temporary local files.
-    /// Copy them in; never overwrite.
-    func importDropped(_ urls: [URL], into folder: URL) -> String {
-        var copied = 0, skipped = 0
-        for url in urls {
-            let target = folder.appendingPathComponent(url.lastPathComponent)
-            if FileManager.default.fileExists(atPath: target.path) { skipped += 1; continue }
-            if (try? FileManager.default.copyItem(at: url, to: target)) != nil { copied += 1 }
+    // MARK: deleting files you don't want
+
+    /// Delete key / right-click: remove the selected files straight from the phone, after a
+    /// confirmation that says plainly which of them are NOT copied anywhere.
+    func deleteSelectionFromPhone() {
+        let items = selectedItems
+        guard !items.isEmpty else { return }
+        let limit = DirectDeleter.maxFilesPerAction
+        guard items.count <= limit else {
+            notice = "Select \(limit) or fewer files to delete at once. To clear lots of space, use Import and then \"Free up space\": that keeps a checked copy."
+            return
         }
-        return "Copied \(copied) \(copied == 1 ? "file" : "files") to \(folder.lastPathComponent)." + (skipped > 0 ? " \(skipped) already there, left alone." : "")
+        let onMac = items.filter { if case .onMac = $0.status { return true } else { return false } }.count
+        let files = items.map(\.file)
+        let bytes = files.reduce(Int64(0)) { $0 + $1.size }
+        guard Self.confirmDirectDelete(count: files.count, bytes: bytes, onMac: onMac) else { return }
+        Task {
+            let result = await DirectDeleter(transport: transport).delete(files, approval: DeletionApproval(fileCount: files.count, totalBytes: bytes))
+            if let why = result.abortReason { notice = "Nothing was deleted: \(why)"; return }
+            notice = "Deleted \(result.deleted.count) \(result.deleted.count == 1 ? "file" : "files") from the phone (\(byteString(result.freedBytes)))."
+                + (result.failed.isEmpty ? "" : " \(result.failed.count) could not be deleted.")
+            await reloadCurrentFolder()
+        }
+    }
+
+    /// Cancel is the default button.
+    static func confirmDirectDelete(count: Int, bytes: Int64, onMac: Int) -> Bool {
+        let notCopied = count - onMac
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Delete \(count.formatted()) \(count == 1 ? "file" : "files") (\(byteString(bytes))) from your phone?"
+        var lines: [String] = []
+        if notCopied == 0 { lines.append(count == 1 ? "This file is already on your Mac." : "All \(count) are already on your Mac.") }
+        else {
+            if onMac > 0 { lines.append("\(onMac) of these \(onMac == 1 ? "is" : "are") already on your Mac.") }
+            lines.append("\(notCopied) \(notCopied == 1 ? "is" : "are") NOT copied anywhere and will be gone for good.")
+        }
+        lines.append("")
+        lines.append("This skips the phone's trash and can't be undone. If Google Photos backup is on, its copy may be deleted too.")
+        alert.informativeText = lines.joined(separator: "\n")
+        let cancel = alert.addButton(withTitle: "Cancel")
+        let delete = alert.addButton(withTitle: "Delete from Phone")
+        cancel.keyEquivalent = "\r"; delete.keyEquivalent = ""
+        delete.hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
     }
 }

@@ -2,15 +2,6 @@ import AppKit
 import Observation
 import TransferKit
 
-/// What we know about the phone's new photos (a dry run; nothing is copied).
-struct PhonePreview: Equatable {
-    var newCount: Int
-    var newBytes: Int64
-    var alreadySynced: Int
-    var folders: Int
-    var conflicts: Int
-}
-
 /// All app state in one place. Views only read this and call its methods.
 @MainActor
 @Observable
@@ -32,15 +23,16 @@ final class AppModel {
     var connection: ConnectionState = .noDevice
     var setupStep: SetupStep = .tools
     var showGuide = false
-    var preview: PhonePreview?
-    var previewBusy = false
-    var previewError: String?
     /// The phone browser; exists only while a phone is connected.
     var browser: BrowserModel?
 
     private let store: SettingsStore
     private var installer = AdbInstaller()
     private var session: AdbSession?
+    var transport: AdbTransport? { session?.transport }
+    /// Created when the phone connects; owns the import screens' state.
+    var importer: ImportModel?
+    let history = ImportHistoryStore()
     private var monitorTask: Task<Void, Never>?
 
     init(store: SettingsStore = SettingsStore(), startImmediately: Bool = true) {
@@ -51,9 +43,9 @@ final class AppModel {
 
     /// For screenshots/previews: fixed state, no adb, no polling.
     static func forPreview(adb: AdbStatus, connection: ConnectionState, settings: AppSettings = AppSettings(),
-                           step: SetupStep = .tools, preview: PhonePreview? = nil, browser: BrowserModel? = nil) -> AppModel {
+                           step: SetupStep = .tools, browser: BrowserModel? = nil) -> AppModel {
         let m = AppModel(store: SettingsStore(defaults: UserDefaults(suiteName: "preview-\(UUID())")!), startImmediately: false)
-        m.adbStatus = adb; m.connection = connection; m.settings = settings; m.setupStep = step; m.preview = preview; m.browser = browser
+        m.adbStatus = adb; m.connection = connection; m.settings = settings; m.setupStep = step; m.browser = browser
         return m
     }
 
@@ -91,8 +83,10 @@ final class AppModel {
                 self.connection = state
                 if state.isConnected {
                     if self.browser == nil { self.browser = BrowserModel(transport: session.transport, library: self.libraryIndex()) }
+                    if self.importer == nil { self.importer = ImportModel(app: self) }
                 } else {
-                    self.preview = nil; self.browser = nil
+                    self.browser = nil
+                    if self.importer?.stage != .running { self.importer = nil }   // never drop a running import's state
                 }
             }
         }
@@ -108,27 +102,6 @@ final class AppModel {
     func libraryIndex() -> LibraryIndex? {
         guard let root = settings.libraryURL, let template = try? FolderTemplate(settings.folderTemplate) else { return nil }
         return LibraryIndex(root: root, template: template)
-    }
-
-    // MARK: phone preview (dry run)
-
-    func refreshPreview() {
-        guard let session, connection.isConnected, let library = settings.libraryURL, !previewBusy else { return }
-        previewBusy = true; previewError = nil
-        let sources = settings.sources
-        let template = (try? FolderTemplate(settings.folderTemplate)) ?? (try! FolderTemplate())
-        Task {
-            do {
-                let plan = try await Planner.makePlan(transport: session.transport,
-                    options: PlanOptions(sources: sources, destinationRoot: library, template: template))
-                preview = PhonePreview(newCount: plan.toCopy.count, newBytes: plan.totalBytes,
-                                       alreadySynced: plan.alreadyPresent.count,
-                                       folders: plan.targetFolders.count, conflicts: plan.conflicts.count)
-            } catch {
-                previewError = "\(error)"
-            }
-            previewBusy = false
-        }
     }
 
     // MARK: setup

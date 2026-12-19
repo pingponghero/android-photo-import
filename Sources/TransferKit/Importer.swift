@@ -14,6 +14,10 @@ public struct ImportProgress: Sendable {
     public var bytesDone: Int64
     public var bytesTotal: Int64
     public var elapsed: TimeInterval
+    public init(filesDone: Int, filesTotal: Int, bytesDone: Int64, bytesTotal: Int64, elapsed: TimeInterval) {
+        self.filesDone = filesDone; self.filesTotal = filesTotal; self.bytesDone = bytesDone
+        self.bytesTotal = bytesTotal; self.elapsed = elapsed
+    }
     public var bytesPerSecond: Double { elapsed > 0 ? Double(bytesDone) / elapsed : 0 }
     public var etaSeconds: Double {
         let rate = bytesPerSecond

@@ -43,6 +43,9 @@ public struct ResolvedDate: Hashable, Sendable {
     public var month: Int
     public var day: Int
     public var source: DateSource
+    public init(year: Int, month: Int, day: Int, source: DateSource) {
+        self.year = year; self.month = month; self.day = day; self.source = source
+    }
 }
 
 /// A phone as seen by `adb devices -l`.

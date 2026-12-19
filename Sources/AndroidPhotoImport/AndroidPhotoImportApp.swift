@@ -51,6 +51,10 @@ enum Launcher {
             selfTestPromise(remote: args[i + 1], destDir: URL(fileURLWithPath: args[i + 2]))
             return
         }
+        if let i = args.firstIndex(of: "--render-import"), i + 1 < args.count {
+            MainActor.assumeIsolated { PreviewRenderer.renderImport(to: URL(fileURLWithPath: args[i + 1])) }
+            return
+        }
         if let i = args.firstIndex(of: "--render-browser"), i + 1 < args.count {
             _ = NSApplication.shared
             var done = false

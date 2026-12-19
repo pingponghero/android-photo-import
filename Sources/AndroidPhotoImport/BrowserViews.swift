@@ -68,7 +68,7 @@ struct BrowserDetail: View {
                 }
             } else {
                 let bytes = model.selectedItems.reduce(Int64(0)) { $0 + $1.file.size }
-                Text("\(model.selection.count.formatted()) selected · \(byteString(bytes)). Drag to Finder, or press Space for Quick Look.")
+                Text("\(model.selection.count.formatted()) selected · \(byteString(bytes)). Drag to Finder, Space for Quick Look, Delete to remove from the phone.")
             }
             Spacer()
             Button("Copy to Mac…") { model.copySelectionWithPanel() }.disabled(model.selection.isEmpty)

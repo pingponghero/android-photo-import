@@ -66,6 +66,7 @@ public struct PhoneCleaner: Sendable {
                 case .some(let why): result.skipped.append((c.file, why))
                 }
             }
+            guard !safe.isEmpty else { done += chunk.count; onProgress(done, candidates.count); continue }
             do {
                 try await transport.delete(safe.map { $0.file.remote.path })
                 result.deleted += safe.map(\.file)
@@ -96,5 +97,76 @@ public struct PhoneCleaner: Sendable {
             guard let localHash = try? Importer.sha256(of: copy), localHash == remoteHash else { return .checksumMismatch }
         }
         return nil
+    }
+}
+
+// MARK: - deleting files you don't want to keep
+
+public struct DirectDeletionResult: Sendable {
+    public var deleted: [RemoteFile] = []
+    public var failed: [RemoteFile] = []
+    public var abortReason: String?
+    public var freedBytes: Int64 { deleted.reduce(0) { $0 + $1.size } }
+}
+
+/// Deletes files that are NOT worth keeping (blurry shots, duplicates, junk), straight from the
+/// phone with NO copy check, because there is nothing to compare against. This is a different,
+/// riskier path from `PhoneCleaner.deleteVerified`, so the app limits how many files one
+/// action may delete and always asks first (`DeletionApproval`).
+public struct DirectDeleter: Sendable {
+    /// More than this in one action must go through Import + "Free up space", which keeps a verified copy.
+    public static let maxFilesPerAction = 50
+
+    let transport: DeviceTransport
+    let log: ManualDeletionLog?
+    public init(transport: DeviceTransport, log: ManualDeletionLog? = ManualDeletionLog()) {
+        self.transport = transport; self.log = log
+    }
+
+    public func delete(_ files: [RemoteFile], approval: DeletionApproval) async -> DirectDeletionResult {
+        var result = DirectDeletionResult()
+        let bytes = files.reduce(Int64(0)) { $0 + $1.size }
+        guard files.count <= Self.maxFilesPerAction else {
+            result.abortReason = "Too many files for one delete (limit \(Self.maxFilesPerAction))."; return result
+        }
+        guard files.count <= approval.fileCount, bytes <= approval.totalBytes else {
+            result.abortReason = "More files than the user approved."; return result
+        }
+        guard !files.isEmpty else { return result }
+        do {
+            try await transport.delete(files.map(\.path))
+            result.deleted = files
+        } catch is CancellationError {
+            result.abortReason = "cancelled"; return result
+        } catch {
+            for f in files {                                   // find out exactly which ones went
+                do { try await transport.delete([f.path]); result.deleted.append(f) }
+                catch { result.failed.append(f) }
+            }
+        }
+        await transport.rescanMedia(result.deleted.map(\.path))
+        log?.append(result.deleted)
+        return result
+    }
+}
+
+/// A plain text record of files deleted by hand, so "what did I delete?" always has an answer.
+public struct ManualDeletionLog: Sendable {
+    public let file: URL
+    public init(file: URL = AdbInstaller.defaultInstallDirectory().appendingPathComponent("deleted-from-phone.log")) {
+        self.file = file
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    }
+
+    public func append(_ files: [RemoteFile]) {
+        guard !files.isEmpty else { return }
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let lines = files.map { "\(stamp)\t\($0.size)\t\($0.path)\n" }.joined()
+        if let handle = try? FileHandle(forWritingTo: file) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd(); try? handle.write(contentsOf: Data(lines.utf8))
+        } else {
+            try? lines.write(to: file, atomically: true, encoding: .utf8)
+        }
     }
 }

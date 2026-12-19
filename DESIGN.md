@@ -148,3 +148,19 @@ Thumbnails are 360 px JPEGs cached in `~/Library/Caches/AndroidPhotoImport/thumb
 **NOT verified by automation (needs a person with a mouse):** an actual drag from the grid to Finder/Desktop; multi-item drags; Quick Look panel; right-click menu; sidebar drop-to-copy (relies on SwiftUI receiving the fulfilled file promise as a file URL, the least certain part); keyboard navigation feel; VoiceOver.
 
 **Known gaps:** list view (grid only so far); sorting options (newest first only); no folder navigation inside the phone folders (flat listing, which matches how the camera folders are laid out); the window opens on "Import new photos" and shows a folder only after a click in the sidebar.
+
+## 10. M4 status (import by month, report, free-up, direct delete)
+
+**Built**
+- **Import by month.** `Months.swift` groups the plan by the month in each file's resolved date (filename first, then EXIF, then mtime). The UI lists months newest first, with a checkbox per month and the folder it goes to (for example "Goes to 2026/[1] January"). Months that are already fully on the Mac are shown as done and can't be ticked. The folder is created if missing; existing files are never overwritten.
+- **Pre-flight sheet** ("Here's what will happen") shows counts, size, destination, free space, backup-drive status and the fact that nothing is deleted yet.
+- **Progress screen** with ETA and cancel (safe at any time: staging dir, resume).
+- **Report + history.** Every import is stored as JSON in `~/Library/Application Support/AndroidPhotoImport/history`. The report shows copied, already on Mac, needs attention, backup verified, and lists of the files.
+- **Free up space.** Per-import record only. Requires the backup drive if one is configured. Every file is SHA-256 checked on the phone against each copy right before deleting. Google Photos checklist, plus a "remove 1 photo first" trial that asks the user to look in Google Photos before the rest are offered.
+- **Direct delete (Delete key / right-click → Delete from Phone…) for photos not worth importing.** No copy needed. The dialog says how many selected files are already on the Mac and how many are **not copied anywhere**. Cancel is the default button. Capped at 50 files per action (`DirectDeleter.maxFilesPerAction`); bigger clean-ups should go through Import → Free up space, which verifies copies. Each deletion is appended to `~/Library/Application Support/AndroidPhotoImport/deleted-from-phone.log`.
+
+**Verified**: 79 unit tests; real-phone month import via CLI (`--month 2026-01` created only `2026/[1] January`; a second run skipped it); offscreen renders of the month picker, pre-flight, progress, report and one-photo-trial states with synthetic data.
+
+**Not verified (needs a person at the keyboard)**: the Delete key and NSAlert dialogs, clicking through the month picker, the live progress screen, the free-up flow on the real phone, VoiceOver.
+
+**Known cosmetic**: the CLI `months` column alignment; progress bar looks grey in offscreen renders only (inactive window).
