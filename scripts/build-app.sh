@@ -2,7 +2,7 @@
 # Builds "Android Photo Import.app" into ./build (universal: Apple Silicon + Intel).
 #
 #   scripts/build-app.sh                 # ad-hoc signed, runs on this Mac
-#   SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" scripts/build-app.sh   # release signing (M5)
+#   SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" scripts/build-app.sh   # release signing 
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -18,6 +18,7 @@ BIN="$(swift build -c release --arch arm64 --arch x86_64 --product AndroidPhotoI
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/AndroidPhotoImport"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -26,6 +27,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>$NAME</string>
   <key>CFBundleDisplayName</key><string>$NAME</string>
   <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleExecutable</key><string>AndroidPhotoImport</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
@@ -42,7 +44,12 @@ PLIST
 # "-" = ad-hoc signature (fine for running locally). Release builds pass a Developer ID
 # identity and hardened runtime instead.
 IDENTITY="${SIGN_IDENTITY:--}"
-codesign --force --options runtime --sign "$IDENTITY" "$APP"
+if [ "$IDENTITY" = "-" ]; then
+  codesign --force --options runtime --sign - "$APP"
+else
+  # Developer ID: hardened runtime + secure timestamp, both required for notarization.
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+fi
 codesign --verify --strict "$APP"
 echo "Built $APP"
 lipo -archs "$APP/Contents/MacOS/AndroidPhotoImport"

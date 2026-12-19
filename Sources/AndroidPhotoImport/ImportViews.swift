@@ -265,7 +265,7 @@ struct MonthDetailView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let notice = browser.notice {
                 HStack {
-                    Image(systemName: "info.circle"); Text(notice); Spacer()
+                    Image(systemName: "info.circle").accessibilityHidden(true); Text(notice); Spacer()
                     Button("OK") { browser.notice = nil }.buttonStyle(.link)
                 }
                 .padding(8).background(.thinMaterial)

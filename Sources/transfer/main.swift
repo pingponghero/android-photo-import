@@ -11,8 +11,10 @@ import TransferKit
 //          --checksum  --include-trashed  --adb PATH
 
 let usage = """
-usage: transfer devices | plan | import  [--dest DIR] [--source PHONE_DIR]... [--template T]
-                                         [--checksum] [--include-trashed] [--adb PATH] [--limit N]
+usage: transfer devices | install-adb | months | plan | import
+                [--dest DIR] [--source PHONE_DIR]... [--template T] [--month YYYY-MM]...
+                [--checksum] [--include-trashed] [--adb PATH] [--limit N]
+                [--backup DIR [--allow-same-volume]] [--delete [--include-synced]]
 """
 
 func fail(_ message: String) -> Never {

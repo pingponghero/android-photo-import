@@ -89,7 +89,7 @@ struct ReportView: View {
                                 Text(f.name).font(.caption.monospaced())
                                 Text("→ " + ((f.macPath as NSString).deletingLastPathComponent as NSString).lastPathComponent).font(.caption).foregroundStyle(.secondary)
                                 Spacer()
-                                Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f.macPath)]) } label: { Image(systemName: "magnifyingglass.circle") }
+                                Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f.macPath)]) } label: { Image(systemName: "magnifyingglass.circle") }.accessibilityLabel("Show in Finder")
                                     .buttonStyle(.plain).help("Show in Finder").accessibilityLabel("Show \(f.name) in Finder")
                             }
                         }
@@ -262,8 +262,8 @@ struct HistoryView: View {
                             }
                             Spacer()
                             Text("\(r.files.count.formatted()) copied · \(byteString(r.copiedBytes))").font(.body.monospacedDigit())
-                            if r.cancelled || r.abortReason != nil { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
-                            if !r.deletedRemotePaths.isEmpty { Image(systemName: "iphone.slash").foregroundStyle(.secondary).help("Some files were removed from the phone") }
+                            if r.cancelled || r.abortReason != nil { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Not finished") }
+                            if !r.deletedRemotePaths.isEmpty { Image(systemName: "iphone.slash").foregroundStyle(.secondary).help("Some files were removed from the phone").accessibilityLabel("Some files were removed from the phone") }
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }

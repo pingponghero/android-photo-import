@@ -23,7 +23,7 @@ struct BrowserDetail: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let notice = model.notice {
                 HStack {
-                    Image(systemName: "info.circle")
+                    Image(systemName: "info.circle").accessibilityHidden(true)
                     Text(notice)
                     Spacer()
                     Button("OK") { model.notice = nil }.buttonStyle(.link)

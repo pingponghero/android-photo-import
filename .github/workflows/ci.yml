@@ -1,0 +1,23 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version
+      - name: Build
+        run: swift build
+      - name: Unit tests (use a fake phone, no device needed)
+        run: swift test
+      - name: Build the universal .app (ad-hoc signed)
+        run: scripts/build-app.sh
+      - name: Check the app bundle
+        run: |
+          codesign --verify --strict "build/Android Photo Import.app"
+          lipo -archs "build/Android Photo Import.app/Contents/MacOS/AndroidPhotoImport"
