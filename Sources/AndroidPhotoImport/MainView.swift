@@ -108,7 +108,10 @@ struct DisconnectedView: View {
             if case .unauthorized = model.connection {
                 Notice(kind: .warning, text: "Waiting for you to tap Allow on the phone. This screen updates by itself.")
             } else {
-                Button("Show me how to turn on USB debugging") { model.showGuide = true }.controlSize(.large)
+                VStack(spacing: 14) {
+                    WatchingIndicator()
+                    Button("Show me how to turn on USB debugging") { model.showGuide = true }.controlSize(.large)
+                }
             }
         }
     }

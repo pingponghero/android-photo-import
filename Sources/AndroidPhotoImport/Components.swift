@@ -59,3 +59,16 @@ struct Notice: View {
 func byteString(_ bytes: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
 }
+
+/// Shows that the app is checking for the phone by itself, so nobody wonders whether to press Refresh.
+struct WatchingIndicator: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Looking for your phone… checking every couple of seconds, no need to refresh.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Looking for your phone automatically")
+    }
+}

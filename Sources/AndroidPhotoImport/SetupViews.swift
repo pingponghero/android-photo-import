@@ -70,6 +70,7 @@ struct PhoneStep: View {
              title: model.connection.headline, subtitle: model.connection.detail) {
             VStack(spacing: 12) {
                 if !model.connection.isConnected {
+                    WatchingIndicator()
                     Button("Show me how to turn on USB debugging") { model.showGuide = true }
                         .controlSize(.large)
                 }
