@@ -128,8 +128,8 @@ struct MonthRow: View {
                 Label("\(month.conflicts)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     .help("\(month.conflicts) files have the same name as a different file already on your Mac. They are left alone.")
             }
-            Button { model.openMonth(month.key) } label: { Image(systemName: "chevron.right.circle") }
-                .buttonStyle(.borderless).help("See the photos in \(month.key.label)")
+            Button { model.openMonth(month.key) } label: { Label("View photos", systemImage: "photo.on.rectangle") }
+                .buttonStyle(.bordered).controlSize(.regular).help("See the photos in \(month.key.label)")
                 .accessibilityLabel("See photos in \(month.key.label)")
         }
         .contentShape(Rectangle())
