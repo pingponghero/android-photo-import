@@ -91,7 +91,7 @@ public struct BackupCopier: Sendable {
         (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value
     }
 
-    static func sameVolume(_ a: URL, _ b: URL) -> Bool {
+    public static func sameVolume(_ a: URL, _ b: URL) -> Bool {
         func dev(_ u: URL) -> Int? { (try? FileManager.default.attributesOfItem(atPath: u.path)[.systemNumber] as? NSNumber)?.intValue }
         guard let x = dev(a), let y = dev(b) else { return false }
         return x == y

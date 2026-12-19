@@ -23,10 +23,17 @@ public struct AdbTransport: DeviceTransport {
         candidates.append(FileManager.default.currentDirectoryPath + "/.tools/platform-tools/adb")
         let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
         candidates += path.split(separator: ":").map { "\($0)/adb" }
+        candidates += systemAdbCandidates
         for c in candidates where FileManager.default.isExecutableFile(atPath: c) {
             return URL(fileURLWithPath: c)
         }
         throw TransferError.adbNotFound
+    }
+
+    /// Places an adb may live that a Mac app's minimal PATH would miss (Homebrew, Android Studio).
+    public static var systemAdbCandidates: [String] {
+        ["/opt/homebrew/bin/adb", "/usr/local/bin/adb",
+         NSHomeDirectory() + "/Library/Android/sdk/platform-tools/adb"]
     }
 
     // MARK: adb plumbing

@@ -21,8 +21,22 @@ func fail(_ message: String) -> Never {
 }
 
 var args = Array(CommandLine.arguments.dropFirst())
-guard let command = args.first, ["devices", "plan", "import"].contains(command) else { fail(usage) }
+guard let command = args.first, ["devices", "plan", "import", "install-adb"].contains(command) else { fail(usage) }
 args.removeFirst()
+
+// `transfer install-adb [DIR]`: the same one-time download the app does (for testing and CI).
+if command == "install-adb" {
+    let dir = args.first.map { URL(fileURLWithPath: $0) } ?? AdbInstaller.defaultInstallDirectory()
+    let installer = AdbInstaller(installDirectory: dir)
+    let started = Date()
+    do {
+        try await installer.install { p in
+            print(String(format: "\rdownloading %3.0f%%", p * 100), terminator: ""); fflush(stdout)
+        }
+        print(String(format: "\ninstalled %@ in %.1fs", installer.adbURL.path, Date().timeIntervalSince(started)))
+    } catch { fail("\ninstall failed: \(error)") }
+    exit(0)
+}
 
 var dest = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures/Photos")
 var sources: [String] = []
@@ -79,6 +93,7 @@ func run() async {
         case .noDevice: await shutdown(); fail("No phone found. Plug it in and enable USB debugging.")
         case .unauthorized(let d): await shutdown(); fail("Phone \(d.serial) is waiting for you to tap \"Allow USB debugging\" on its screen.")
         case .offline(let d): await shutdown(); fail("Phone \(d.serial) is offline. Unplug and replug the cable.")
+        case .adbError(let m): await shutdown(); fail("adb problem: \(m)")
         case .multiple(let ds): await shutdown(); fail("Several phones connected (\(ds.map(\.serial).joined(separator: ", "))). Unplug all but one.")
         case .connected(let d):
             if command == "devices" { print("\(d.serial)  \(d.model ?? "")  connected"); await shutdown(); return }
