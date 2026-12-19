@@ -6,3 +6,6 @@ xcuserdata/
 .DS_Store
 DerivedData/
 build/
+
+# Personal project brief that started this repo (kept local)
+reference/job_description.md
