@@ -1,0 +1,115 @@
+# Design doc (draft for review)
+
+Working title: **TBD** (see name options in chat). Samsung Galaxy S23 only for v1, stated plainly in the README and the UI. macOS 14+, Apple Silicon and Intel.
+
+## 1. Architecture
+
+```
+Package: TransferKit (no UI imports)           App: SwiftUI + AppKit (thin)
+  DeviceTransport (protocol)  <---- AdbTransport (spawns adb)   Onboarding / connection state
+  FakeTransport (tests)                                         Browser (grid, sidebar, badges)
+  DeviceMonitor   (none/unauthorized/offline/connected/multi)   Import flow (preview, progress, report)
+  Lister          (one `find ... stat` call per source folder)  History view, Settings
+  DateResolver    (filename -> EXIF -> mtime, records source)
+  FolderTemplate  (renders "{YYYY}/[{M}] {MMMM}")
+  Planner         (list + existing-file check -> ImportPlan: new / skipped / conflicts / unrecognized)
+  Importer        (staging -> verify -> atomic rename; batch pulls; progress events; cancel)
+  Verifier        (size always; optional sha256sum compare)
+  HistoryStore    (JSON in Application Support)
+  ThumbnailCache  (disk cache keyed by path+size+mtime)
+CLI target: `transfer plan | import | devices` (M1 parity with sync_s23.py)
+```
+
+The app talks to the engine through an `AsyncStream` of progress events, so the CLI and the app share one code path. All file-system effects (staging, rename) live in the engine, so the fake-device tests cover them.
+
+## 2. Decisions that need your call
+
+### adb bundling and licensing (**decision needed**)
+- adb source: Apache 2.0, which allows redistribution with the license text and notices.
+- The prebuilt binary comes from Google's platform-tools zip, which is governed by the Android SDK License Agreement. Section 3.4 says you may not "redistribute ... the SDK or any part of the SDK" except as third-party open-source licenses require. Section 3.5 says open-source components are governed solely by their own license. Google doesn't say whether the adb binary counts. I couldn't settle this from the public pages, and this is not legal advice.
+
+| Option | Pros | Cons |
+|---|---|---|
+| A. Bundle Google's binary in the .dmg | Zero setup, offline, matches spec | Unresolved 3.4 question; common practice (scrcpy does it) but not permission |
+| B. Build adb from AOSP source and bundle it | Clean Apache 2.0 position | Heavy, fragile build; must track Google's changes |
+| C. Download platform-tools on first launch (user clicks "Set up"), pin SHA-256, cache in Application Support | Never redistributing; user accepts Google's terms themselves | One network call to dl.google.com; breaks the "no network" line once; needs a hash bump per release |
+
+**Recommendation: C**, with A as an easy switch if you accept the risk. C stays one click for a non-technical user. It reaches a Google URL only once, on setup, and the README documents that. The `DeviceTransport` protocol makes a later native-protocol swap cheap either way.
+
+Signing: if bundled (A/B), sign adb with hardened runtime and your Developer ID. I expect it needs **no special entitlements**, and will verify at M5. If downloaded (C), it runs from Application Support, so it isn't signed by us, and Gatekeeper quarantine on a downloaded binary is a risk to test early (the app removes the quarantine flag it set itself, or fetches via URLSession, which doesn't set it).
+
+### Sandboxing
+**Not sandboxed**; hardened runtime and notarization only. A sandboxed app can't freely spawn a binary that opens USB devices and a local server, and it needs broad file access to the user's photo library anyway. Mac App Store distribution is **not feasible** for this reason, and I won't build for it.
+
+### adb server sharing (changed in M1)
+The first design used a private adb port. **That does not work**: only one adb server can own the phone's USB connection, so a private server sees no devices while another (Android Studio, scrcpy) holds it. Verified on the real phone. The app now uses the default port 5037 and shares any running server. It only runs `kill-server` on quit if it started the server itself (checked before the first adb command).
+
+### Thumbnails
+- Options: (1) MediaStore thumbnails over adb (`content query`, `.thumbnails`); (2) pull the full image and downscale locally with ImageIO.
+- Recommendation: **(2)**. `.thumbnails` is unreliable on Android 13+, and MediaStore returns metadata, not image bytes. Pulling over adb is fast, and ImageIO downsamples a 12 MP JPEG in milliseconds. Cache is keyed by path, size and mtime, populated lazily for visible cells only, and stored on disk with a size cap.
+- Videos: the `moov` atom can sit at the end, so a frame may need the whole file. Plan: show a generic video tile and generate a frame on demand. A prototype in M3 will confirm whether that's acceptable.
+- I'll measure both approaches on the real S23 before M3 and report it.
+
+### Drag-out to Finder
+- The grid is an AppKit `NSCollectionView` hosted in SwiftUI. Multi-selection, shift/cmd-click, Quick Look and drag are more predictable there than in SwiftUI's lazy grid.
+- Each item is an `NSFilePromiseProvider`. The delegate's `writePromiseTo:` runs `adb pull -a` into a staging file, then moves it to the URL Finder gave us. Finder only receives complete files.
+- Names and timestamps are kept via `pull -a`. Drops onto an in-app destination reuse the same path.
+
+### "Already on Mac" badge
+Fast rule per your answer: computed path under the folder template plus size. The UI states plainly that files you've moved or renamed won't be recognized. No library-wide scan.
+
+## 3. Engine behavior (changes from the script)
+
+- Listing: one `find ... -exec stat` call per source folder, NUL-delimited output (`%s %Y %n`, newline-safe), returning size and mtime.
+- Per-source staging subfolders (the script's flat staging folder could collide on `1.jpg` from two folders). Staging lives on the destination volume at `<root>/.staging`, and is wiped at start.
+- Batches limited by file count and total bytes. If a batch fails, retry its files one by one, so one bad file doesn't stall the rest. A file deleted mid-run is reported as "vanished", not as an error.
+- Date source order: filename prefix, then EXIF, then mtime. The source is recorded per file and shown in the report. Burst suffixes (`_001`) and `.trashed-*` handled per spec.
+- Never overwrites. Nothing is deleted from the phone during import.
+- **Delete from phone after import (added by request, replaces "no deletes in v1")**: only offered for files verified in the import that just finished. The engine re-checks right before deleting (Mac copy exists, size matches, phone file unchanged, and SHA-256 on phone == SHA-256 on Mac, even if the import itself used size-only), then deletes, then triggers a media rescan. One explicit confirmation with count and size, default button Cancel. Per-file results are saved in history. Risks documented in README and dialog: adb deletes are permanent and bypass Samsung's trash; Samsung Cloud / Google Photos sync may propagate the delete; the Mac copy becomes the only copy. Engine in M1, UI in M4. Scope for v1 is the last import; a "Free up space" screen for older imports comes later.
+- Checksum mode: `sha256sum` on the device, CryptoKit on the Mac. Off by default, documented as slower.
+
+## 4. Risks
+
+1. adb redistribution terms (above). Needs your decision before M2.
+2. (Measured, M1) Throughput on the S23 over USB: ~145 MB/s without checksums, ~52 MB/s with checksum mode. Far above the 30-40 MB/s the spec expected. Listing 6,459 files takes 2-4 s.
+3. S23 USB behavior: "Allow USB debugging" prompts, authorization re-prompts and cable/mode quirks. Mitigation: explicit connection states, tested on your phone.
+3. Throughput: the script's speed depends on batching, so I'll measure early. The spec's 30-40 MB/s is a ceiling, not a promise.
+4. Drag-out via file promises is the fiddliest AppKit piece. Prototype it first in M3.
+5. Release pipeline (secrets, notarization) can only be verified with your Apple account and a clean Mac.
+6. Swift and Xcode here are 6.4 and 27.3, newer than most CI images. I'll check what the GitHub macOS runners provide when I write the workflow.
+
+## 5. Milestones
+M1 engine, CLI and tests (parity with the script). M2 app shell, connection states and onboarding. M3 browser, thumbnails, badges and drag-out. M4 import flow, report and history. M5 polish, README, CI and signed release.
+
+## 6. Open items
+- Pick the app/repo name.
+- Choose the adb option (A, B or C).
+- Screenshots for the One UI guide, whenever you have them (needed by M2).
+
+## 7. Backup safety and the pre-flight screen (added after M1)
+
+Goal: the user keeps **two local copies** (Mac + a connected backup drive) plus the **Google Photos cloud copy**, and the app never offers to free phone space until those are in place.
+
+**Pre-flight ("Here's what will happen") screen, shown before every import.** Plain-language expected outcomes, so the user can spot a surprise before anything runs:
+1. Copy: "2,341 new photos (8.2 GB) -> Mac: ~/Pictures/Photos, into 14 folders. Free space on Mac: 310 GB OK."
+2. Drive backup (if configured): "Then copied to <Drive name>: <path>. Free space: 1.2 TB OK." If configured but not connected: a clear "Connect <Drive name>" state, not a silent skip.
+3. Phone: "Nothing is deleted from the phone yet." After the import: "Free up space on phone" appears only when the safety checks below pass.
+4. Google Photos: a checklist the user confirms (the app cannot read backup status over adb): "Google Photos shows Backup complete" with how to check it on One UI.
+
+**Safety policy for the delete button** (all must hold, re-checked at delete time):
+- Mac copy exists and SHA-256 matches the phone's.
+- If a backup drive is configured: its copy exists and SHA-256 matches too. The drive must be a different volume from the Mac library (compared by volume UUID); the same disk is refused. Configurable, default = required when a drive is set up.
+- The user has ticked the Google Photos confirmation for this import.
+- One explicit confirmation showing count and size; default button Cancel.
+
+**Drive copy mechanics (proposed):** pull from the phone once into Mac staging, move into the Mac library, then copy the verified Mac file to the drive (local copy: fast, and the phone is read only once). Drive copies use the same staging + verify + atomic rename approach, and the same folder template.
+
+**Open question to verify on the real phone, not assume:** what Google Photos does when a backed-up file disappears from the device via adb (vs. deleting inside the Gallery app, which can propagate). Plan: test with one sacrificial photo and document the result.
+
+**Decisions (confirmed):** backup drive is required for delete whenever one is configured (user can turn this off). First-run setup asks "Connect a backup hard drive?" and allows skipping. Google Photos behavior will be tested with one sacrificial new photo before the delete UI is built.
+
+**M1 status of this section:** engine pieces done and tested: `BackupCopier` (verified second copy, refuses same-disk and unplugged-drive), `PhoneCleaner` (per-file SHA-256 re-verification of every copy, refuses without approval, skips on any doubt), batched `sha256s`, `delete`, `rescanMedia`. Verified on the real S23 with throwaway files (names with spaces/apostrophes). Not yet verified: whether `rescanMedia` actually clears Gallery entries for MediaStore-indexed Camera photos, and the Google Photos behavior.
+
+**Google Photos test result (2026-12-19, S23, one photo):** a Camera photo already backed up to Google Photos was deleted over adb (`rm`) after checksum verification. Shortly afterwards it was still present in the Google Photos app on the phone and on photos.google.com. The phone's MediaStore entry disappeared within 2 seconds of the delete (unclear whether our rescan broadcast or Android itself did it). Limits of this evidence: one file, a short time window, Google Photos only (Samsung Cloud / OneDrive sync not tested), and the photo had already finished backing up. The confirmation checklist and README must still say: confirm "Backup complete" first; adb deletes are permanent on the phone. Follow-up: re-check that the cloud copy is still present a day later.
+
+**Samsung Gallery result (same test):** the deleted photo is gone from Samsung Gallery with no blank/ghost thumbnail. Combined with the MediaStore check, the adb delete + rescan flow leaves the phone's UI consistent for this case (one file; bulk deletes still to be spot-checked in M4).
