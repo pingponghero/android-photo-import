@@ -55,7 +55,7 @@ jobs:
           xcrun stapler validate "$DMG"
           spctl --assess --type open --context context:primary-signature -v "$DMG"
           rm "$RUNNER_TEMP/notary.p8"
-          shasum -a 256 "$DMG" | tee "$DMG.sha256"
+          (cd build && shasum -a 256 "$(basename "$DMG")" | tee "$(basename "$DMG").sha256")
 
       - name: Publish
         env:
