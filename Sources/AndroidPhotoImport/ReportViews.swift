@@ -176,6 +176,10 @@ struct FreeUpSection: View {
     let record: ImportRecord
     let model: ImportModel?
     var onRecordChange: (ImportRecord) -> Void
+    /// What the files are, for "N files from ___ are safely copied".
+    var scope = "this import"
+    /// False for a month's free-up, which isn't an import.
+    var saveToHistory = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -216,18 +220,18 @@ struct FreeUpSection: View {
         case .done(let message):
             Notice(kind: .good, text: message)
         case .idle:
-            Text("\(remaining.count.formatted()) files (\(byteString(bytes))) from this import are safely copied and can be removed from the phone. Each one is checked against your Mac\(model.requireBackup ? " and backup drive" : "") copy first.")
+            Text("\(remaining.count.formatted()) files (\(byteString(bytes))) from \(scope) are safely copied and can be removed from the phone. Each one is checked against your Mac\(model.requireBackup ? " and backup drive" : "") copy first.")
                 .fixedSize(horizontal: false, vertical: true)
             Notice(kind: .warning, text: "Removing files over USB is permanent: they skip the phone's trash. Depending on your Google Photos and Samsung settings, it can also remove the cloud copy. Not sure? Try one photo first.")
             Toggle("Google Photos shows \"Backup complete\" on my phone", isOn: Bindable(model).cloudBackupChecked)
             HStack {
                 if !model.cloudTrialConfirmed {
                     Button("Remove 1 photo first (recommended)") {
-                        model.freeUpSpace(record: record, trial: true, update: onRecordChange)
+                        model.freeUpSpace(record: record, trial: true, saveToHistory: saveToHistory, update: onRecordChange)
                     }.disabled(!model.cloudBackupChecked)
                 }
                 Button("Remove all \(remaining.count.formatted()) from phone…") {
-                    model.freeUpSpace(record: record, trial: false, update: onRecordChange)
+                    model.freeUpSpace(record: record, trial: false, saveToHistory: saveToHistory, update: onRecordChange)
                 }
                 .disabled(!model.cloudBackupChecked || !model.cloudTrialConfirmed)
                 .help(model.cloudTrialConfirmed ? "" : "Try one photo first, and check Google Photos.")
@@ -236,6 +240,34 @@ struct FreeUpSection: View {
                 Text("After the one-photo test you'll check Google Photos before the rest can be removed.").font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+/// "Free up space" for one month (or the photos selected in it), whichever import copied them.
+/// Opened from the month list or the month's photos, so it never disappears with a report.
+struct MonthFreeUpSheet: View {
+    let model: ImportModel
+    let freeUp: ImportModel.MonthFreeUp
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Free up space: \(freeUp.title)").font(.title2.weight(.semibold))
+            Text("These are already on your Mac. Removing them from the phone keeps those copies; each one is checked against them first.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                FreeUpSection(record: freeUp.record, model: model, onRecordChange: { model.updateFreeUp($0) },
+                              scope: freeUp.title, saveToHistory: false)
+            }
+            HStack {
+                Spacer()
+                Button("Done") { model.freeUpClosed() }
+                    .keyboardShortcut(.cancelAction).controlSize(.large)
+                    .disabled(model.cleanState == .working)
+            }
+        }
+        .padding(24)
+        .frame(width: 580, height: 460)
+        .interactiveDismissDisabled(model.cleanState == .working)
     }
 }
 

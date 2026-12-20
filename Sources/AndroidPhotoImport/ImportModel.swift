@@ -52,6 +52,7 @@ final class ImportModel {
         var j = ImportJob(transport: transport, libraryRoot: library, template: template, sources: app.settings.sources,
                           backupRoot: app.settings.backupURL, history: app.history)
         j.checksum = app.settings.checksumMode
+        j.deletionLog = ManualDeletionLog()
         return j
     }
     var template: FolderTemplate { (try? FolderTemplate(app.settings.folderTemplate)) ?? (try! FolderTemplate()) }
@@ -88,6 +89,7 @@ final class ImportModel {
         guard let transport = app.transport, plan != nil else { return }
         let browser = BrowserModel(transport: transport, library: app.libraryIndex())
         browser.reloadOverride = { [weak self] in await self?.scan() }
+        browser.bulkDeleteOverride = { [weak self] items in self?.openFreeUp(month: key, paths: Set(items.map(\.id))) }
         monthBrowser = browser
         openMonthKey = key
         fillMonthBrowser()
@@ -174,8 +176,44 @@ final class ImportModel {
 
     func blocker(for record: ImportRecord) -> String? { job?.freeUpBlocker(for: record, requireBackup: requireBackup) }
 
+    // Free up space for a month, from what is on the Mac now. Unlike the report's, this is always
+    // there: it is rebuilt from the latest scan, so leaving the report loses nothing.
+    var freeUp: MonthFreeUp?
+    private var freeUpRemovedSomething = false
+
+    struct MonthFreeUp: Identifiable {
+        var record: ImportRecord
+        var title: String
+        var id: UUID { record.id }
+    }
+
+    /// Opens "Free up space" for the files of `month` already on the Mac (or only those at `paths`).
+    func openFreeUp(month: MonthKey, paths: Set<String>? = nil) {
+        guard let job, let plan else { return }
+        let record = job.onMacRecord(plan: plan, months: [month], paths: paths)
+        guard !record.files.isEmpty else { return }
+        cleanState = .idle
+        freeUpRemovedSomething = false
+        freeUp = MonthFreeUp(record: record, title: paths == nil ? month.label
+                             : "\(record.files.count.formatted()) selected from \(month.label)")
+    }
+
+    func updateFreeUp(_ record: ImportRecord) {
+        freeUp?.record = record
+        if !record.deletedRemotePaths.isEmpty { freeUpRemovedSomething = true }
+    }
+
+    /// The sheet closed: re-read the phone if anything was removed, so counts and checkmarks are current.
+    func freeUpClosed() {
+        freeUp = nil
+        cleanState = .idle
+        if freeUpRemovedSomething { freeUpRemovedSomething = false; Task { await scan() } }
+    }
+
     /// Asks the user, then deletes. `trial` = just one photo, to see what the cloud backup does.
-    func freeUpSpace(record original: ImportRecord, trial: Bool, update: @escaping (ImportRecord) -> Void) {
+    /// `saveToHistory` is false for a month's free-up, which isn't an import.
+    func freeUpSpace(record original: ImportRecord, trial: Bool, saveToHistory: Bool = true,
+                     update: @escaping (ImportRecord) -> Void) {
         guard let job else { return }
         let files = trial ? Array(original.remainingOnPhone.prefix(1)) : original.remainingOnPhone
         let bytes = files.reduce(Int64(0)) { $0 + $1.size }
@@ -183,7 +221,8 @@ final class ImportModel {
         cleanState = .working
         Task {
             let out = await job.freeUpSpace(record: original, limit: trial ? 1 : nil, requireBackup: requireBackup,
-                                            approval: DeletionApproval(fileCount: files.count, totalBytes: bytes))
+                                            approval: DeletionApproval(fileCount: files.count, totalBytes: bytes),
+                                            saveToHistory: saveToHistory)
             update(out.record)
             if let why = out.result.abortReason { cleanState = .done("Stopped: \(why)"); return }
             let skipped = out.result.skipped.count

@@ -121,6 +121,38 @@ final class ImportJobTests: EngineTestCase {
         XCTAssertTrue(r.result.deleted.isEmpty); XCTAssertTrue(t.deleteCalls.isEmpty)
     }
 
+    func testFreeUpFromScanCoversFilesNoReportHolds() async throws {
+        let t = phone(4); let job = makeJob(t, withBackup: true)
+        _ = await job.run(plan: try await job.scan(), months: nil)       // that report is gone now
+        let jan = MonthKey(year: 2026, month: 1)
+        let plan = try await job.scan()
+        let month = job.onMacRecord(plan: plan, months: [jan])
+        XCTAssertEqual(month.files.count, 4, "rebuilt from the scan, not from an import record")
+        XCTAssertFalse(month.files.contains { $0.remotePath.contains("20250301") }, "only the chosen month")
+        let picked = job.onMacRecord(plan: plan, months: [jan], paths: [month.files[0].remotePath, "\(cam)/20250301_000000.jpg"])
+        XCTAssertEqual(picked.files.map(\.remotePath), [month.files[0].remotePath], "a selection never reaches outside the month")
+
+        let before = ImportHistoryStore(directory: histDir).all().count
+        let r = await job.freeUpSpace(record: month, requireBackup: true,
+                                      approval: DeletionApproval(fileCount: 4, totalBytes: 1 << 20), saveToHistory: false)
+        XCTAssertEqual(r.result.deleted.count, 4)
+        XCTAssertNotNil(t.entry("\(cam)/20250301_000000.jpg"))
+        XCTAssertEqual(ImportHistoryStore(directory: histDir).all().count, before, "not an import, so not in history")
+        XCTAssertTrue(job.onMacRecord(plan: try await job.scan(), months: [jan]).files.isEmpty)
+    }
+
+    func testFreeUpFromScanStillChecksEveryCopy() async throws {
+        let t = phone(2); let job = makeJob(t, withBackup: false)
+        _ = await job.run(plan: try await job.scan(), months: nil)
+        let month = job.onMacRecord(plan: try await job.scan(), months: [MonthKey(year: 2026, month: 1)])
+        try Data(repeating: 250, count: Int(month.files[0].size)).write(to: URL(fileURLWithPath: month.files[0].macPath))
+        let r = await job.freeUpSpace(record: month, requireBackup: false,
+                                      approval: DeletionApproval(fileCount: 2, totalBytes: 1 << 20), saveToHistory: false)
+        XCTAssertEqual(r.result.deleted.count, 1)
+        XCTAssertEqual(r.result.skipped.first?.reason, .checksumMismatch)
+        XCTAssertNotNil(t.entry(month.files[0].remotePath), "same size, different bytes: kept")
+    }
+
     func testCorruptedBackupBlocksOnlyThatFile() async throws {
         let t = phone(3); let job = makeJob(t, withBackup: true)
         let record = await job.run(plan: try await job.scan(), months: [MonthKey(year: 2026, month: 1)])

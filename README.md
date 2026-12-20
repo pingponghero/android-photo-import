@@ -36,7 +36,7 @@ Requires macOS 14 or later (Apple Silicon or Intel).
 
 Deleting is the part of this app to take seriously. What it does:
 
-- **After an import ("Free up space"):** only files from that import, only if the file on the phone is byte-identical (SHA-256) to the Mac copy and, if you set one up, the backup-drive copy. If a backup drive is configured it is required, unless you turn that off in Settings. You get a pre-flight summary, one confirmation whose default button is Cancel, and a **"remove 1 photo first"** trial so you can check what Google Photos does before removing the rest.
+- **"Free up space":** on an import's report (also kept in History), and on every month in Import that has files already on your Mac, from the month list or inside the month (all of the month's on-Mac files, or just the ones you selected). Pressing Delete with more than 50 photos selected, all already on your Mac, opens the month's version. It removes a file only if the file on the phone is byte-identical (SHA-256) to the Mac copy and, if you set one up, the backup-drive copy. If a backup drive is configured it is required, unless you turn that off in Settings. You get a pre-flight summary, one confirmation whose default button is Cancel, and a **"remove 1 photo first"** trial so you can check what Google Photos does before removing the rest.
 - **Photos not worth keeping (Delete key):** select photos in the grid, press Delete, confirm. These go straight off the phone with no copy. The dialog says how many are *not copied anywhere*. Limited to 50 files per action; every deletion is logged in `~/Library/Application Support/AndroidPhotoImport/deleted-from-phone.log`.
 - adb deletes **skip the phone's trash** and can't be undone.
 
