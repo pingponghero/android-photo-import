@@ -138,7 +138,8 @@ final class ImportJobTests: EngineTestCase {
         XCTAssertEqual(r.result.deleted.count, 4)
         XCTAssertNotNil(t.entry("\(cam)/20250301_000000.jpg"))
         XCTAssertEqual(ImportHistoryStore(directory: histDir).all().count, before, "not an import, so not in history")
-        XCTAssertTrue(job.onMacRecord(plan: try await job.scan(), months: [jan]).files.isEmpty)
+        let after = try await job.scan()
+        XCTAssertTrue(job.onMacRecord(plan: after, months: [jan]).files.isEmpty)
     }
 
     func testFreeUpFromScanStillChecksEveryCopy() async throws {
