@@ -19,6 +19,7 @@ struct ImportHomeView: View {
                 }
             }
             .sheet(isPresented: Bindable(model).showPreflight) { PreflightSheet(model: model) }
+            .sheet(item: Bindable(model).freeUp, onDismiss: { model.freeUpClosed() }) { MonthFreeUpSheet(model: model, freeUp: $0) }
         case .running:
             ImportProgressView(model: model)
         case .finished:
@@ -128,12 +129,18 @@ struct MonthRow: View {
                 Label("\(month.conflicts)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     .help("\(month.conflicts) files have the same name as a different file already on your Mac. They are left alone.")
             }
+            if month.alreadyOnMac > 0 {
+                Button { model.openFreeUp(month: month.key) } label: { Label("Free up space", systemImage: "iphone.and.arrow.forward") }
+                    .buttonStyle(.bordered).controlSize(.regular)
+                    .help("Remove the \(month.alreadyOnMac.formatted()) photos and videos from \(month.key.label) that are already on your Mac from the phone, after checking each copy")
+                    .accessibilityLabel("Free up space: \(month.key.label)")
+            }
             Button { model.openMonth(month.key) } label: { Label("View photos", systemImage: "photo.on.rectangle") }
                 .buttonStyle(.bordered).controlSize(.regular).help("See the photos in \(month.key.label)")
                 .accessibilityLabel("See photos in \(month.key.label)")
         }
         .contentShape(Rectangle())
-        .onTapGesture { if !done { model.toggle(month.key) } }
+        .onTapGesture { if done { model.openMonth(month.key) } else { model.toggle(month.key) } }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(month.key.label), \(done ? "all on your Mac" : "\(month.newCount) new, \(byteString(month.newBytes))")")
         .accessibilityAddTraits(.isButton)
@@ -296,6 +303,10 @@ struct MonthDetailView: View {
                  : "\(browser.selection.count.formatted()) selected. Drag to Finder, or press Delete to remove from the phone.")
                 .font(.caption).foregroundStyle(.secondary)
             Spacer()
+            if month.alreadyOnMac > 0 {
+                Button(freeUpTitle) { model.openFreeUp(month: month.key, paths: selectedOnMac.isEmpty ? nil : selectedOnMac) }
+                    .help("Removes photos already on your Mac from the phone, after checking each copy")
+            }
             if month.newCount > 0 {
                 Toggle("Import this month", isOn: Binding(get: { model.selected.contains(month.key) }, set: { _ in model.toggle(month.key) }))
                     .toggleStyle(.checkbox)
@@ -303,5 +314,13 @@ struct MonthDetailView: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
+    }
+
+    /// Selected photos that are already on the Mac: "Free up space" takes just these when there are any.
+    private var selectedOnMac: Set<String> {
+        Set(browser.selectedItems.compactMap { item in if case .onMac = item.status { return item.id } else { return nil } })
+    }
+    private var freeUpTitle: String {
+        selectedOnMac.isEmpty ? "Free up space (\(month.alreadyOnMac.formatted()))…" : "Free up space (\(selectedOnMac.count.formatted()) selected)…"
     }
 }

@@ -12,6 +12,8 @@ public struct ImportJob: Sendable {
     public var checksum = false
     public var allowSameVolumeBackup = false      // testing only
     public var history: ImportHistoryStore?
+    /// Where deletions that belong to no import (see `onMacRecord`) are written down.
+    public var deletionLog: ManualDeletionLog?
 
     public init(transport: DeviceTransport, libraryRoot: URL, template: FolderTemplate = try! FolderTemplate(),
                 sources: [String] = PlanOptions.defaultSources, backupRoot: URL? = nil,
@@ -59,7 +61,7 @@ public struct ImportJob: Sendable {
 
     /// Why "free up space" can't be offered right now, or nil if it can.
     public func freeUpBlocker(for record: ImportRecord, requireBackup: Bool) -> String? {
-        if record.remainingOnPhone.isEmpty { return "Everything from this import has already been removed from the phone." }
+        if record.remainingOnPhone.isEmpty { return "Everything here has already been removed from the phone." }
         if requireBackup, let backupRoot {
             var isDir: ObjCBool = false
             if !FileManager.default.fileExists(atPath: backupRoot.path, isDirectory: &isDir) || !isDir.boolValue {
@@ -69,10 +71,25 @@ public struct ImportJob: Sendable {
         return nil
     }
 
+    /// "Free up space" for what is on the Mac right now, whichever import copied it (or none):
+    /// the files of `months` that a fresh scan found already on the Mac, or only those of them
+    /// at `paths`. Not an import, so it is never saved to history; pass it to `freeUpSpace`
+    /// with `saveToHistory: false`. This is what keeps "Free up space" from depending on an
+    /// import's report still being open.
+    public func onMacRecord(plan: ImportPlan, months: Set<MonthKey>, paths: Set<String>? = nil) -> ImportRecord {
+        var r = ImportRecord()
+        r.months = months.sorted(by: >)
+        r.files = plan.alreadyPresent
+            .filter { months.contains(MonthKey($0.date)) && (paths?.contains($0.remote.path) ?? true) }
+            .map(FileRecord.init)
+        if let backupRoot { r.backupPath = backupRoot.path }
+        return r
+    }
+
     /// Deletes (at most `limit`) files of an import from the phone, after re-verifying every copy
     /// by checksum. `approval` must come from the user's confirmation.
     public func freeUpSpace(record: ImportRecord, limit: Int? = nil, requireBackup: Bool,
-                            approval: DeletionApproval,
+                            approval: DeletionApproval, saveToHistory: Bool = true,
                             onProgress: @Sendable (Int, Int) -> Void = { _, _ in }) async -> (record: ImportRecord, result: DeletionResult) {
         var files = record.remainingOnPhone
         if let limit { files = Array(files.prefix(limit)) }
@@ -90,7 +107,7 @@ public struct ImportJob: Sendable {
             date: Date(), deletedCount: result.deleted.count, freedBytes: result.freedBytes,
             skipped: result.skipped.map { ProblemRecord(name: $0.file.remote.name, detail: $0.reason.rawValue) },
             wasTrial: limit != nil))
-        history?.save(updated)
+        if saveToHistory { history?.save(updated) } else { deletionLog?.append(result.deleted.map(\.remote)) }
         return (updated, result)
     }
 }

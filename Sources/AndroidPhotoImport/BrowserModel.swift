@@ -79,6 +79,9 @@ final class BrowserModel {
 
     /// Set when this browser shows something other than a phone folder (the month view in Import).
     var reloadOverride: (() async -> Void)?
+    /// Set by the month view in Import: Delete on more than the limit, all already on the Mac,
+    /// goes to that month's checked "Free up space" instead of being refused.
+    var bulkDeleteOverride: (@MainActor ([BrowserItem]) -> Void)?
 
     func open(_ folder: String) async {
         currentFolder = folder; isLoading = true; errorMessage = nil; selection = []; items = []
@@ -142,11 +145,17 @@ final class BrowserModel {
         let items = selectedItems
         guard !items.isEmpty else { return }
         let limit = DirectDeleter.maxFilesPerAction
+        let onMac = items.filter { if case .onMac = $0.status { return true } else { return false } }.count
         guard items.count <= limit else {
-            notice = "Select \(limit) or fewer files to delete at once. To clear lots of space, use Import and then \"Free up space\": that keeps a checked copy."
+            if let bulk = bulkDeleteOverride, onMac == items.count { bulk(items); return }
+            if bulkDeleteOverride != nil {
+                let notCopied = items.count - onMac
+                notice = "\(notCopied.formatted()) of the selected \(notCopied == 1 ? "file isn't" : "files aren't") on your Mac yet. Import them first, then use \"Free up space\", or select \(limit) or fewer to delete them without a copy."
+            } else {
+                notice = "Select \(limit) or fewer files to delete at once. To clear lots of space, open the month in Import and use \"Free up space\": it only removes files whose Mac copy checks out."
+            }
             return
         }
-        let onMac = items.filter { if case .onMac = $0.status { return true } else { return false } }.count
         let files = items.map(\.file)
         let bytes = files.reduce(Int64(0)) { $0 + $1.size }
         guard Self.confirmDirectDelete(count: files.count, bytes: bytes, onMac: onMac) else { return }
