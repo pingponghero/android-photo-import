@@ -131,7 +131,7 @@ enum PreviewRenderer {
         record.backupPath = "/Volumes/Backup/Photos"; record.backupCopied = 10
         let finished = ImportModel(app: app, stage: .finished, months: months, record: record)
         write(ImportHomeView(model: finished).environment(app), name: "33-import-report", dir: dir, size: NSSize(width: 820, height: 980))
-        finished.cloudBackupChecked = true; finished.cleanState = .trialDone(removed: 1)
+        finished.cloudBackupChecked = true; finished.cleanState = .trialDone(removed: 1, name: "20260105_101500.jpg (3.2 MB, DCIM/Camera, Jan 5, 2026)", macPath: "")
         write(ImportHomeView(model: finished).environment(app), name: "34-import-report-trial", dir: dir, size: NSSize(width: 820, height: 980))
         print("rendered import screens to \(dir.path)")
     }

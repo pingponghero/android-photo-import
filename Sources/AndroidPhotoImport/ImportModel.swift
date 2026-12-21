@@ -28,7 +28,7 @@ final class ImportModel {
     var record: ImportRecord?
 
     // freeing up space
-    enum CleanState: Equatable { case idle, working, trialDone(removed: Int), cloudWarning, done(String) }
+    enum CleanState: Equatable { case idle, working, trialDone(removed: Int, name: String, macPath: String), cloudWarning, done(String) }
     var cleanState: CleanState = .idle
     var cloudBackupChecked = false
 
@@ -217,9 +217,13 @@ final class ImportModel {
         guard let job else { return }
         let files = trial ? Array(original.remainingOnPhone.prefix(1)) : original.remainingOnPhone
         let bytes = files.reduce(Int64(0)) { $0 + $1.size }
-        guard Self.confirmDeletion(count: files.count, bytes: bytes, hasBackup: requireBackup) else { return }
-        cleanState = .working
+        let testPhoto = trial ? original.remainingOnPhone.first : nil
+        let before = cleanState
+        cleanState = .working                       // also stops a second click while the preview loads
         Task {
+            let preview = await LocalPreview.image(at: testPhoto?.macPath ?? "")
+            guard Self.confirmDeletion(count: files.count, bytes: bytes, hasBackup: requireBackup,
+                                       which: testPhoto.map(Self.describe), preview: preview) else { cleanState = before; return }
             let out = await job.freeUpSpace(record: original, limit: trial ? 1 : nil, requireBackup: requireBackup,
                                             approval: DeletionApproval(fileCount: files.count, totalBytes: bytes),
                                             saveToHistory: saveToHistory)
@@ -227,7 +231,7 @@ final class ImportModel {
             if let why = out.result.abortReason { cleanState = .done("Stopped: \(why)"); return }
             let skipped = out.result.skipped.count
             if trial {
-                cleanState = out.result.deleted.isEmpty ? .done("Nothing was removed (\(skipped) skipped).") : .trialDone(removed: out.result.deleted.count)
+                cleanState = out.result.deleted.isEmpty ? .done("Nothing was removed (\(skipped) skipped).") : .trialDone(removed: out.result.deleted.count, name: Self.describe(testPhoto), macPath: testPhoto?.macPath ?? "")
             } else {
                 cleanState = .done("Removed \(out.result.deleted.count) files and freed \(byteString(out.result.freedBytes))."
                                    + (skipped > 0 ? " \(skipped) were kept on the phone because their copies didn't verify." : ""))
@@ -236,12 +240,32 @@ final class ImportModel {
         }
     }
 
+    /// "20260105_101500.jpg (3.2 MB, DCIM/Camera, 5 Jan 2026)": enough to recognise one photo.
+    static func describe(_ f: FileRecord?) -> String {
+        guard let f else { return "" }
+        let name = (f.remotePath as NSString).lastPathComponent
+        var folder = (f.remotePath as NSString).deletingLastPathComponent
+        if folder.hasPrefix("/sdcard/") { folder.removeFirst("/sdcard/".count) }
+        let date = DateComponents(calendar: .current, year: f.year, month: f.month, day: f.day).date?
+            .formatted(date: .abbreviated, time: .omitted) ?? "\(f.year)-\(f.month)-\(f.day)"
+        return "\(name) (\(byteString(f.size)), \(folder), \(date))"
+    }
+
     /// The only place a deletion is confirmed. Cancel is the default button.
-    static func confirmDeletion(count: Int, bytes: Int64, hasBackup: Bool) -> Bool {
+    static func confirmDeletion(count: Int, bytes: Int64, hasBackup: Bool, which: String? = nil, preview: NSImage? = nil) -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Delete \(count.formatted()) \(count == 1 ? "photo" : "photos") (\(byteString(bytes))) from your phone?"
-        alert.informativeText = "Each file is checked against the copy on your Mac\(hasBackup ? " and on your backup drive" : "") first, and any that don't match are kept.\n\nThis cannot be undone: files removed this way skip the phone's trash."
+        let which = which.map { "Test photo: \($0)\n\n" } ?? ""
+        alert.informativeText = which + "Each file is checked against the copy on your Mac\(hasBackup ? " and on your backup drive" : "") first, and any that don't match are kept.\n\nThis cannot be undone: files removed this way skip the phone's trash."
+        if which != nil {
+            let box = NSSize(width: 300, height: 220)
+            let view = NSImageView(frame: NSRect(origin: .zero, size: box))
+            view.imageScaling = .scaleProportionallyUpOrDown
+            view.image = preview
+            if preview == nil { alert.informativeText += "\n\n(No preview could be made from the copy on your Mac.)" }
+            else { alert.accessoryView = view }
+        }
         let cancel = alert.addButton(withTitle: "Cancel")
         let delete = alert.addButton(withTitle: "Delete from Phone")
         cancel.keyEquivalent = "\r"; delete.keyEquivalent = ""

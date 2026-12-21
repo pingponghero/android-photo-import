@@ -208,8 +208,18 @@ struct FreeUpSection: View {
         switch model.cleanState {
         case .working:
             ProgressView("Checking copies and removing…")
-        case .trialDone(let n):
+        case .trialDone(let n, let name, let macPath):
             Notice(kind: .warning, text: "Removed \(n) \(n == 1 ? "photo" : "photos") from your phone as a test. Now open Google Photos (the app, and photos.google.com) and look for it.")
+            if !name.isEmpty {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Removed: \(name)").font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    if !macPath.isEmpty {
+                        Button("Show on Mac") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: macPath)]) }
+                            .help("Reveal this photo's copy on your Mac, to recognise it in Google Photos")
+                    }
+                }
+                if !macPath.isEmpty { LocalPhotoPreview(path: macPath) }
+            }
             Text("Is it still in Google Photos?").font(.subheadline.weight(.semibold))
             HStack {
                 Button("Yes, it's still there") { model.confirmCloudTrial(); model.cleanState = .idle }.buttonStyle(.borderedProminent)
